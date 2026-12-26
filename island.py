@@ -217,8 +217,9 @@ class Island(QWidget):
                 self.height_dp += 35
             if v.get("crit"):
                 self.height_dp += 30
-            if v.get("reroll"):
-                self.height_dp += 53
+            if roll := v.get("reroll"):
+                self.roll_rows = self._roll_rows(roll)
+                self.height_dp += 30 + sum(23 * len(titles) for titles, _ in self.roll_rows)
             if v.get("quest_pending"):
                 self.height_dp += 30
         elif kind in ("history","result"):
@@ -306,6 +307,21 @@ class Island(QWidget):
     def reason_x(self, text):
         width = QFontMetrics(font(HUD_SIZE)).horizontalAdvance(text)+1
         return self.width_dp-136-width
+
+    def _roll_rows(self, roll):
+        fm = QFontMetrics(font(HUD_SIZE, True))
+        rows = []
+        for target in roll.get("targets") or [roll]:
+            tag = "样本少" if target.get("n",1000)<1000 else "留意"
+            title = tag + "  " + target["name"]
+            if fm.horizontalAdvance(title) <= self.width_dp-149:
+                titles = [title]
+            elif tag == "样本少":
+                titles = [target["name"],tag]
+            else:
+                titles = [target["name"]]
+            rows.append((titles,target))
+        return rows
 
     def render_view(self, v):
         self.view = v
@@ -656,7 +672,7 @@ class Island(QWidget):
                 self.p.fillRect(QRectF(6,y+2,w-12,height-4),shade)
                 self.box(6,y+7,2,height-14,1,"gold")
             title_color = "gold" if selected else "text"
-            reason_color = "aqua" if selected else "soft"
+            reason_color = "aqua" if selected or why=="高胜率" else "soft"
             reason_end = w-136
             if height>34:
                 self.text(name,13,y+1,reason_end-13,22,title_color,True)
@@ -669,17 +685,20 @@ class Island(QWidget):
             self.text(win,w-67,y,54,height,"gold",True,True,True)
         if roll := v.get("reroll"):
             self.box(13,top+1,w-26,1,0,"line")
-            # 与上面三张牌共用选取率、胜率两列。先保证长卡名完整，再决定是否加前缀。
-            title = "留意  " + roll["name"]
-            if QFontMetrics(font(HUD_SIZE,True)).horizontalAdvance(title) > w-149:
-                title = roll["name"]
-            self.text(title,13,top+5,w-149,23,"aqua",True)
-            self.text(percent(roll["pick"]),w-128,top+5,54,23,"text",True,True,True)
-            self.text(percent(roll["win"]),w-67,top+5,54,23,"gold",True,True,True)
+            # 与手上的三张牌共用选取率和胜率列，所有候选只占一行概率说明。
+            top += 5
+            for titles,target in self.roll_rows:
+                self.text(percent(target["pick"]),w-128,top,54,23,"text",True,True,True)
+                self.text(percent(target["win"]),w-67,top,54,23,"gold",True,True,True)
+                for title in titles:
+                    self.text(title,13,top,w-149,23,"aqua",True)
+                    top += 23
             left = roll["remaining"]
             attempts = f'剩余 {left} 次全刷' if left>1 else '最后 1 次刷新'
-            self.text(attempts,13,top+28,112,23,"soft")
-            self.text(f'刷到概率约 {percent(roll["chance"])}',129,top+28,w-142,23,"text",right=True)
+            label = "刷到任一张约" if len(self.roll_rows)>1 else "刷到概率约"
+            odds = f'{label} {percent(roll["chance"])}' if roll["chance"] is not None else "概率未知"
+            self.text(attempts,13,top,112,23,"soft")
+            self.text(odds,129,top,w-142,23,"text",right=True)
 
     def summary(self):
         v,w = self.view,self.width_dp

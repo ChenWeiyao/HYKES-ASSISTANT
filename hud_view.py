@@ -122,8 +122,13 @@ def make_view(state, rows, guide, prompt):
         # 即使只有两张标题可读，也保留它们的相对次序。
         ordered = ([keyed[k] for k in offered if k in keyed]
                    if len(keyed)==len(ranked) and keyed.keys() <= set(offered) else ranked)
-        lines = [(r["name"],r["reason"],percent(r.get("pick")),"aug",percent(r.get("win")))
-                 for r in ordered]
+        lines = []
+        for row in ordered:
+            data,reason = row,row["reason"]
+            if row.get("high_win") and not state.get("manual"):
+                data = row["high_win"]
+                reason = "样本少" if data["n"]<1000 else "高胜率"
+            lines.append((row["name"],reason,percent(data.get("pick")),"aug",percent(data.get("win"))))
         if not lines:
             return {}
         title = "海克斯"

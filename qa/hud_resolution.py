@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qa.hud4k_qa import QApplication, QImage, QRect, Qt, offscreen_island
 from PyQt5.QtCore import QRectF
 from PyQt5.QtGui import QFontMetrics
+from guide import percent
 from island import HUD_SIZE, font
 
 
@@ -26,6 +27,14 @@ def cases():
         (name,"物理输出","11.7%","aug","53.7%") for name in
         ("鼓声暴起 低音轰鸣","属性叠属性叠属性！","升级：兹若特传送门")],
         reroll=dict(name="属性叠属性叠属性！",win=63.4,pick=17.7,remaining=6,chance=40.0))
+    targets=[dict(name="弹跳蜜蜂",pick=5.19,win=70.41,n=294700),
+             dict(name="秘术冲拳",pick=17.99,win=65.1,n=1020776)]
+    double=dict(cards,dead=True,reroll=dict(targets[0],targets=targets,remaining=3,chance=15.8))
+    rare=[dict(name="和我一起困在这里",pick=.02,win=66.2,n=850),
+          dict(name="沃格勒特的巫师帽",pick=.03,win=67.3,n=500)]
+    pending=dict(cards,quest_pending="升级：无尽之刃",quest_key="Ctrl+Alt+Y",
+                 lines=[("升级：无尽之刃","高胜率","9.3%","aug","66.1%"),*cards["lines"][1:]],
+                 reroll=dict(rare[0],targets=rare,remaining=6,chance=65.7))
     shop=dict(prompt="shop",label="2,010 金币",metric="整套胜率",first_items=["无尽之刃","狂妄"],
               lines=[("成装","无尽之刃 → 多米尼克领主的致意 → 卢安娜的飓风","52.1%","build"),
                      ("备选","狂妄 → 鳄鱼的长名字装备测试测试","51.2%","build")],
@@ -40,8 +49,20 @@ def cases():
                component=dict(name="考尔菲德的战锤",cost=1050,reason="成装配件"))
     confirm=dict(quest,quest_pending="终极九头蛇",quest_key="Ctrl+Alt+Shift+F11",dead=True)
     return [select, cards, level, shop, dict(shop,dead=True), stats, quest, confirm,
-            dict(stats,dead=False), dict(level,dead=True), dict(cards,dead=True),
-            dict(cards,quest_pending="升级：无尽之刃",quest_key="Ctrl+Alt+Y")]
+            dict(stats,dead=False), dict(level,dead=True), double, pending]
+
+
+def check_targets(view, labels):
+    """确认所有目标及其统计都实际画出，包含换行后的名称和风险提示。"""
+    roll = view["reroll"]
+    content = "".join(labels)
+    for target in roll["targets"]:
+        for value in (target["name"], percent(target["pick"]), percent(target["win"])):
+            assert value in content, (value,labels)
+    assert f'刷到任一张约 {percent(roll["chance"])}' in labels, labels
+    assert content.count("样本少") == sum(t["n"] < 1000 for t in roll["targets"]), labels
+    if view.get("quest_pending"):
+        assert "高胜率" in content and view["quest_key"] in content, labels
 
 
 def check_safe(frame, rect, view):
@@ -140,6 +161,8 @@ def run():
                             image.fill(Qt.transparent)
                             widget.render(image)
                             assert not image.isNull() and labels and not errors,(desc,errors)
+                            if view.get("reroll",{}).get("targets"):
+                                check_targets(view,labels)
                             samples+=1
 
         # 左侧任务栏、跨屏及部分移出屏幕，使用可见客户区最大的屏幕。

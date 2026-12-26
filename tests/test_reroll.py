@@ -189,12 +189,60 @@ class EstimateTests(unittest.TestCase):
         self.s["champion"] = 901
         self.target["win"] = 53
         self.assertIsNone(self.result())
-        self.target.update(win=72, n=999)
+        self.target.update(win=65, n=999)
         self.assertIsNone(self.result())
         self.target["n"] = 5000
         self.assertEqual(self.result()["name"], "秘术冲拳")
         self.rows[0].update(win=73)
         self.assertIsNone(self.result())
+
+    def test_multiple_high_win_options_and_at_least_one_draw(self):
+        self.target.update(win=65.1, pick=17.99)
+        self.rows[4].update(name="弹跳蜜蜂", win=70.41, pick=5.19)
+        self.rows[5].update(win=65, pick=30)
+        r = self.result()
+        self.assertEqual({a["name"] for a in r["targets"]},{"秘术冲拳","弹跳蜜蜂"})
+        self.assertAlmostEqual(r["chance"],100*(1-18*17*16/(20*19*18)))
+        self.s.update(choices=["甲","弹跳蜜蜂","丙"],reroll_slots=(True,False,True))
+        tr = OfferTracker()
+        tr.observe(state(),0)
+        self.s["unrolled"] = tr.observe(self.s,1)
+        guide = analyze(self.s,{157:self.hero},self.details,{},{})
+        v = make_view(self.s,[],guide,"augment")
+        self.assertEqual(v["lines"][1][1],"高胜率")
+        self.assertEqual([t["name"] for t in v["reroll"]["targets"]],["秘术冲拳"])
+        self.assertAlmostEqual(v["reroll"]["chance"],200/19)
+        self.s.update(choices=["秘术冲拳","弹跳蜜蜂","丙"],reroll_slots=(False,False,True))
+        self.s["unrolled"] = tr.observe(self.s,2)
+        guide = analyze(self.s,{157:self.hero},self.details,{},{})
+        v = make_view(self.s,[],guide,"augment")
+        self.assertNotIn("reroll",v)
+        self.assertEqual([line[1] for line in v["lines"][:2]],["高胜率"]*2)
+
+    def test_high_win_small_sample_is_flagged_not_hidden(self):
+        self.target.update(win=65, n=63, pick=0)
+        self.assertIsNone(self.result())
+        self.target["win"] = 65.01
+        self.assertEqual(self.result()["targets"][0]["n"],63)
+        self.s.update(choices=["甲","乙","秘术冲拳"],unrolled=None)
+        guide = analyze(self.s,{157:self.hero},self.details,{},{})
+        v = make_view(self.s,[],guide,"augment")
+        self.assertEqual(v["lines"][2][1],"样本少")
+        self.assertNotIn("reroll",v)
+
+    def test_many_high_win_cards_do_not_include_wrong_stage_or_seen_cards(self):
+        for row in self.rows[3:]:
+            row.update(win=70)
+        self.s["unrolled"]["seen"] += ("牌1",)
+        self.rows[5].update(available_stages=[3])
+        self.s["augments"] = ["牌3"]
+        r = self.result()
+        self.assertEqual(len(r["targets"]),17)
+        self.assertEqual(r["chance"],100)
+        self.rows[8].update(available_stages=[])
+        self.rows[9].update(available_stages=[])
+        self.rows[10].update(available_stages=[])
+        self.assertIsNone(self.result()["chance"])
 
     def test_pick_can_change_target_but_never_draw_odds(self):
         self.s["champion"] = 901

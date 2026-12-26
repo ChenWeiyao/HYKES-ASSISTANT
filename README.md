@@ -2,7 +2,7 @@
 
 ## 快速开始
 
-1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.3/Haido-Setup-1.0.3.exe)**，双击安装。支持 64 位 Windows 10 / 11。
+1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.4/Haido-Setup-1.0.4.exe)**，双击安装。支持 64 位 Windows 10 / 11。
 2. 从开始菜单打开 **海斗助手**，按需选择是否开机自启。助手会驻留在系统托盘，单击魄罗图标或使用默认快捷键 **Ctrl + Alt + D** 打开主窗口。
 3. 打开《英雄联盟》，进入**海克斯大乱斗**。选人、购物、升级和选择强化时会自动出现提示，大厅和排队时保持隐藏。建议使用无边框模式。
 
@@ -31,7 +31,8 @@
 
 | 版本 | 更新内容 |
 | --- | --- |
-| [**1.0.3**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.3)（最新版） | 浮窗固定深色，避开英雄信息和伤害回放。刷新提醒按剩余次数估算，只考虑选后胜率达到 60% 的搭配。 |
+| [**1.0.4**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.4)（最新版） | 同轮有多张选后胜率超过 65% 的海克斯时全部提醒，并估算刷到其中任意一张的概率。 |
+| [1.0.3](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.3) | 浮窗固定深色，避开英雄信息和伤害回放。刷新提醒按剩余次数估算，只考虑选后胜率达到 60% 的搭配。 |
 | [1.0.2](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.2) | 以后可以直接在助手里更新，原来的设置都会保留。 |
 | [1.0.1](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.1) | 快捷键可以单独修改或关闭，遇到按键冲突时会提醒。 |
 | [1.0.0](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.0) | 首个正式版，支持选人推荐、局内提示和对局复盘。 |

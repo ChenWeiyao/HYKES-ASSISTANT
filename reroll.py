@@ -1,5 +1,7 @@
-"""按当前英雄和本轮可用的普通刷新次数，估算一个值得留意的目标。"""
+"""按英雄及当前剩余次数提示高胜率搭配，计算至少刷到其中一张的概率。"""
 from __future__ import annotations
+
+from math import comb
 
 from playstyle import style_effect
 from scoring import PRIOR_GAMES, sample_ok, valid_rate, weighted_score
@@ -10,6 +12,11 @@ MIN_LIFT = 2.0
 MIN_TARGET_WIN = 60.0  # 比较选取后的原始胜率，包括恰好 60%，不按显示值取整。
 MIN_LEAD = 3.0
 STAGE_WEIGHT = .35
+
+
+def high_win(row):
+    """对照该英雄选取后的同版本原始胜率，不能用显示值或阶段胜率代替。"""
+    return valid_rate(row.get("win")) and row["win"] > 65 and (row.get("n") or 0) > 0
 
 
 class OfferTracker:
@@ -173,7 +180,7 @@ def estimate_reroll(state, hero, details, catalog, key):
     offered = [observed[k] for k in current]
     tier = offered[0]["tier"]
     if any(a["tier"] != tier or not valid_rate(a.get("win")) or not valid_rate(a.get("pick"))
-           or not sample_ok(a) for a in offered):
+           or not (sample_ok(a) or high_win(a)) for a in offered):
         return None
     stage = info.get("stage")
     exclude = {key(s) for s in (*info.get("seen", ()), *(state.get("augments") or ()))}
@@ -188,23 +195,32 @@ def estimate_reroll(state, hero, details, catalog, key):
         if stage and "stages" in row and not (row["stages"].get(str(stage), {}).get("n") or 0):
             continue
         pool.append(row)
-    # 只有热门前几项的榜单不能拿来当卡池。小样本牌仍计入分母。
-    if len(pool) < 15:
-        return None
-    best = max(_rating(a, base, stage, state)[0] for a in offered)
-    highest = max(a["win"] for a in offered)
-    qualified = []
-    for row in pool:
-        win, pick = row.get("win"), row.get("pick")
-        if (not valid_rate(win) or win < MIN_TARGET_WIN or win <= max(base, highest) or row["n"] < 1000
-                or not valid_rate(pick) or pick < .5):
-            continue
-        score, gain = _rating(row, base, stage, state)
-        if gain >= MIN_LIFT and score >= best + MIN_LEAD:
-            qualified.append((score, row))
-    if not qualified:
-        return None
-    _, target = max(qualified, key=lambda pair:pair[0])
-    return dict(name=target["name"], tier=tier, pool=len(pool), stage=stage, n=target["n"],
-                win=target["win"], pick=target["pick"], delta=round(target["win"] - base, 2),
-                remaining=remaining, chance=100 * remaining / len(pool))
+    # 超过 65% 的可出目标全列，综合分只决定顺序。小样本在浮窗中单独标注。
+    targets = sorted((a for a in pool if high_win(a)),
+                     key=lambda a: _rating(a,base,stage,state)[0], reverse=True)
+    if not targets:
+        if len(pool) < 15:
+            return None
+        best = max(_rating(a, base, stage, state)[0] for a in offered)
+        highest = max(a["win"] for a in offered)
+        qualified = []
+        for row in pool:
+            win, pick = row.get("win"), row.get("pick")
+            if (not valid_rate(win) or win < MIN_TARGET_WIN or win <= max(base, highest) or row["n"] < 1000
+                    or not valid_rate(pick) or pick < .5):
+                continue
+            score, gain = _rating(row, base, stage, state)
+            if gain >= MIN_LIFT and score >= best + MIN_LEAD:
+                qualified.append((score, row))
+        if not qualified:
+            return None
+        targets = [max(qualified, key=lambda pair: pair[0])[1]]
+    rows = [dict(name=a["name"], n=a["n"], win=a["win"], pick=a.get("pick"),
+                 delta=round(a["win"]-base,2)) for a in targets]
+    # 所有抽法减去全部未中的抽法。卡池不完整时只报候选，不报概率。
+    chance = None
+    if len(pool) >= 15:
+        total = comb(len(pool),remaining)
+        chance = 100 * (total - comb(len(pool)-len(rows),remaining)) / total
+    return dict(**rows[0], targets=rows, tier=tier, pool=len(pool), stage=stage,
+                remaining=remaining, chance=chance)

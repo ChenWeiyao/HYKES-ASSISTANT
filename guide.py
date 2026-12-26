@@ -10,7 +10,7 @@ from component_plan import recommend_component
 from quest_plan import plan_quest, quest_status
 from gear_rules import REWARDS, canonical
 from gear_synergy import gear_bonus
-from reroll import estimate_reroll
+from reroll import estimate_reroll, high_win
 from crit_plan import overflow_cost, panel_crit, plan_crit, retained_value
 from scoring import hero_baseline, sample_ok, valid_rate, weighted_score
 import playstyle
@@ -387,6 +387,9 @@ def augment_options(details, catalog, state, hero, counters, item_names):
             if len(duo)==2 and len(duo & selected)==1 and (pair.get("n") or 0)>=1000:
                 linked[next(iter(duo-selected))] = pair
     choices = list(dict.fromkeys(aug_key(s) for s in state.get("choices", []) if aug_key(s)))
+    # 高胜率标记独立于三选一评分。小样本只标注并保留原有的评分保护。
+    featured = {aug_key(a["name"]):a for a in details.get("aramkit",{}).get("augments",[])
+                if a.get("name") and high_win(a)} if choices else {}
     result = []
     owned = [item_names.get(i, "") for i in state.get("items", [])]
     # 特殊暴击换算英雄不推算出装缺口，但仍要尊重面板已满的事实。
@@ -396,6 +399,8 @@ def augment_options(details, catalog, state, hero, counters, item_names):
         if key in selected and not choices:
             continue
         rec = by_name.get(key, catalog.get(key))
+        if not rec and key in featured:
+            rec = {"name":featured[key]["name"]}
         if not rec:
             continue
         text = rec["name"] + " " + rec.get("description", "")
@@ -445,7 +450,10 @@ def augment_options(details, catalog, state, hero, counters, item_names):
         why = tags[0] if tags else effect if change>=0 else ""
         if key in ("罪恶快感","罪恶快感!"):
             why = "驾驶飞弹" if key.endswith("!") else "击杀加速"
-        result.append(dict(rec, score=score, reason=why))
+        option = dict(rec, score=score, reason=why)
+        if key in featured:
+            option["high_win"] = featured[key]
+        result.append(option)
     return sorted(result, key=lambda x: -x["score"])
 
 

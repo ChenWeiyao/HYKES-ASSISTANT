@@ -11,7 +11,7 @@ import time
 import requests
 
 
-VERSION = "1.0.3"
+VERSION = "1.0.4"
 _RELEASES = "https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases"
 RELEASE_URL = _RELEASES+"/latest"
 _LATEST = "https://api.github.com/repos/ChenWeiyao/HYKES-ASSISTANT/releases/latest"
