@@ -20,6 +20,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tests
 .\.venv\Scripts\python.exe -X utf8 qa/dialog_sizes.py
 .\.venv\Scripts\python.exe -X utf8 qa/hotkeys_windows.py
+.\.venv\Scripts\python.exe -X utf8 qa/settings_ui.py
 .\.venv\Scripts\python.exe -X utf8 qa/ocr_resolution.py
 ```
 
@@ -37,14 +38,20 @@ $python = Join-Path $envDir "Scripts\python.exe"
 .\packaging\windows\build.ps1 -Python $python
 ```
 
-如果 NSIS 未加入 PATH，可传入 `-MakeNSIS "C:\Program Files (x86)\NSIS\makensis.exe"`。构建脚本从当前环境收集依赖许可到 `_internal\licenses`，在 `dist` 下生成安装包和 SHA-256 文件。发布时需同步更新程序版本资源和 NSIS 版本。
+如果 NSIS 未加入 PATH，可传入 `-MakeNSIS "C:\Program Files (x86)\NSIS\makensis.exe"`。构建脚本调用系统 .NET Framework 的 64 位 C# 编译器生成更新器，从当前环境收集依赖许可到 `_internal\licenses`，在 `dist` 下生成安装包和 SHA-256 文件。
+
+## 发布与应用内更新
+
+发布时同步修改 `app_release.VERSION`、`client_version.txt` 和 `HaidoOpen.nsi`。以 `v主版本.次版本.修订号` 为标签发布正式版，并上传匹配版本的 `Haido-Setup-版本号.exe` 和校验文件。公开后检查 GitHub 最新正式版接口中的附件名称、大小与 SHA-256 摘要。安装版仅接受该仓库中比本机更新的正式版。
+
+更新器复核安装目录、父进程、版本和文件摘要，再用 `/S /STAGE` 解压到独立目录。排队、选人和对局中暂停交接。只有在主程序同意并退出后才更换程序文件。新进程取得单实例锁并进入事件循环后确认启动。替换出错或新进程提前退出时，更新器会尝试还原旧文件并启动原版。用户设置、快捷方式和自启项独立于替换流程。校验依赖 GitHub 发布信息，安装包尚无独立代码签名。
 
 ## 校验安装包
 
 将安装包和同名的 `.sha256` 文件下载到同一目录，在该目录打开 PowerShell。以下命令返回 `True` 表示文件与发布页提供的校验值一致。
 
 ```powershell
-$file = "Haido-Setup-1.0.1.exe"
+$file = "Haido-Setup-1.0.2.exe"
 (Get-FileHash $file -Algorithm SHA256).Hash -eq ((Get-Content "$file.sha256" -Raw) -split '\s+')[0]
 ```
 

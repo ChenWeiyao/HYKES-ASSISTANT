@@ -1,5 +1,6 @@
 ; NSIS 3 + Python 3.12. Compile with makensis /INPUTCHARSET UTF8 HaidoOpen.nsi.
 ; Silent test: /S /NODESKTOP /NOSTARTMENU /D=absolute path (last, no quotes)
+; Update extraction: /S /STAGE (requires a new payload folder next to this installer)
 Unicode true
 RequestExecutionLevel user
 ManifestDPIAware true
@@ -15,7 +16,7 @@ SetCompressorDictSize 16
 !ifndef DIST
   !define DIST "..\..\dist"
 !endif
-!define VERSION "1.0.1"
+!define VERSION "1.0.2"
 !define PRODUCT "海斗助手"
 !define OLD_LINK "海斗助手（开箱版）.lnk"
 !define MENU_LINK "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
@@ -36,7 +37,7 @@ OutFile "${DIST}\Haido-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\HaidoOpen"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 BrandingText "${PRODUCT}   ${VERSION}"
-VIProductVersion "1.0.1.0"
+VIProductVersion "1.0.2.0"
 VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${PRODUCT} 安装程序"
@@ -134,29 +135,51 @@ FunctionEnd
   ${EndIf}
 !macroend
 
+Var StageOnly
+
 Section "${PRODUCT} · 必需"
   SectionIn RO
   SetShellVarContext current
   SetRegView 64
-  ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
-  ${If} $0 != ""
-    ${If} $0 != $INSTDIR
-      MessageBox MB_OK|MB_ICONSTOP "请先卸载已安装的${PRODUCT}，或选择原安装目录。" /SD IDOK
+  ${If} $StageOnly == 1
+    ; Atomically reserve a new folder. Never reuse files, empty folders or junctions.
+    StrCpy $INSTDIR "$EXEDIR\payload"
+    StrCpy $1 "$INSTDIR"
+    System::Call 'kernel32::CreateDirectoryW(w r1, p 0) i.r0'
+    ${If} $0 == 0
+      SetErrorLevel 3
+      Quit
+    ${EndIf}
+  ${Else}
+    ReadRegStr $0 HKCU "${REGKEY}" "InstallLocation"
+    ${If} $0 != ""
+      ${If} $0 != $INSTDIR
+        MessageBox MB_OK|MB_ICONSTOP "请先卸载已安装的${PRODUCT}，或选择原安装目录。" /SD IDOK
+        SetErrorLevel 2
+        Abort
+      ${EndIf}
+    ${ElseIf} ${FileExists} "$INSTDIR\HaidoOpen.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\Uninstall.exe"
+    ${OrIf} ${FileExists} "$INSTDIR\_internal\*.*"
+      MessageBox MB_OK|MB_ICONSTOP "此位置已有同名文件或运行库，请选择空目录。" /SD IDOK
       SetErrorLevel 2
       Abort
     ${EndIf}
-  ${ElseIf} ${FileExists} "$INSTDIR\HaidoOpen.exe"
-  ${OrIf} ${FileExists} "$INSTDIR\Uninstall.exe"
-  ${OrIf} ${FileExists} "$INSTDIR\_internal\*.*"
-    MessageBox MB_OK|MB_ICONSTOP "此位置已有同名文件或运行库，请选择空目录。" /SD IDOK
-    SetErrorLevel 2
-    Abort
   ${EndIf}
+  ClearErrors
   !insertmacro InstallPayload
   SetOutPath "$INSTDIR"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+  ${If} ${Errors}
+    SetErrorLevel 4
+    Quit
+  ${EndIf}
+  ${If} $StageOnly == 1
+    SetErrorLevel 0
+    Quit
+  ${EndIf}
   !insertmacro MigrateOpenLink "MenuShortcut" "$SMPROGRAMS\${OLD_LINK}" "${MENU_LINK}"
   !insertmacro MigrateOpenLink "DesktopShortcut" "$DESKTOP\${OLD_LINK}" "${DESKTOP_LINK}"
-  WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${REGKEY}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${REGKEY}" "Publisher" "ChenWeiyao"
@@ -190,6 +213,22 @@ Function .onInit
     Abort
   ${EndIf}
   ${GetParameters} $0
+  ; Reject malformed stage invocations before they can fall through to installation.
+  System::Call 'kernel32::GetCommandLineW() p.r1'
+  System::Call 'shlwapi::StrStrIW(p r1, w "/STAGE") p.r1'
+  ${If} $1 P<> 0
+    ${IfNot} ${Silent}
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    ${If} $0 != "/S /STAGE"
+    ${AndIf} $0 != "/STAGE /S"
+      SetErrorLevel 2
+      Quit
+    ${EndIf}
+    StrCpy $StageOnly 1
+    Return
+  ${EndIf}
   ${GetOptions} $0 "/NODESKTOP" $1
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${SEC_DESKTOP}

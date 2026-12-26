@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from html import escape
 import logging
-from threading import Thread
+from threading import Event, Thread
 import time
 
 from PyQt5.QtCore import Qt, QSize, QUrl, QRectF, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QPainter, QPen
-from PyQt5.QtWidgets import QWidget, QLabel, QScrollArea, QCheckBox, QApplication
+from PyQt5.QtWidgets import QWidget, QLabel, QScrollArea, QCheckBox, QApplication, QMessageBox
 
 from desk_pages import Pages, Tile
 from desk_widgets import glyph
@@ -19,6 +19,7 @@ from monitor import STEPS
 from review_moments import highlights
 import app_release
 import open_startup
+import update_install
 from hotkey_config import DEFAULTS, TITLES, candidate, normalize
 from shortcut_editor import ShortcutEditor
 
@@ -77,6 +78,8 @@ def _hero(app, cid):
 class ToolsPane(QWidget):
     loaded = pyqtSignal(int, object)
     release_checked = pyqtSignal(str, str)
+    download_progress = pyqtSignal(object, int)
+    update_finished = pyqtSignal(object, str, object, str)
 
     def __init__(self, panel):
         super().__init__()
@@ -88,9 +91,17 @@ class ToolsPane(QWidget):
         self.signature = None
         self.loaded.connect(self.accept_result, Qt.QueuedConnection)
         self.update_result = ("", "")
+        self.update_error = ""
+        self.reveal_update = False
+        self.update_package = self.update_cancel = None
+        self.progress_label = None
+        self.progress = 0
         self.key_editor = None
         self.key_error = ""
         self.release_checked.connect(self.show_release, Qt.QueuedConnection)
+        self.download_progress.connect(self.show_progress, Qt.QueuedConnection)
+        self.update_finished.connect(self.finish_update, Qt.QueuedConnection)
+        QApplication.instance().aboutToQuit.connect(self.stop_update)
         layout = panel.box(self, True)
         self.top, self.nav = panel.area("Top")
         layout.addWidget(self.top)
@@ -115,7 +126,7 @@ class ToolsPane(QWidget):
         layout.addWidget(self.body,1)
 
     def check_updates(self):
-        if self.update_result[0]=="checking":
+        if self.update_result[0]=="checking" or self.update_cancel:
             return
         self.show_release("checking","")
 
@@ -128,10 +139,98 @@ class ToolsPane(QWidget):
 
         Thread(target=check,name="release-check",daemon=True).start()
 
-    def show_release(self, status, version):
+    def show_release(self, status, version, error=""):
         self.update_result = status, version
+        self.update_error = error
+        self.reveal_update = status=="updated"
         if self.kind=="settings":
             self.render()
+
+    def show_progress(self, cancel, percent):
+        if cancel is self.update_cancel and not cancel.is_set() and percent!=self.progress:
+            self.progress = percent
+            if self.progress_label:
+                self.progress_label.setText(f"正在下载  {percent}%")
+
+    def stop_update(self):
+        if self.update_cancel:
+            self.update_cancel.set()
+
+    def cancel_update(self):
+        self.stop_update()
+        self.show_release("cancelling",self.update_result[1])
+
+    def confirm_restart(self, version):
+        prompt = QMessageBox(QMessageBox.Question, "更新海斗助手",
+                             f"现在重启海斗助手并安装 {version} 吗？\n更新会保留现有设置。",
+                             QMessageBox.Yes | QMessageBox.No, self)
+        prompt.button(QMessageBox.Yes).setText("重启安装")
+        prompt.button(QMessageBox.No).setText("稍后")
+        prompt.setDefaultButton(QMessageBox.No)
+        return prompt.exec_() == QMessageBox.Yes
+
+    def start_update(self):
+        status,version = self.update_result
+        if self.update_cancel or status not in ("new","ready"):
+            return
+        installing = status=="ready"
+        if installing:
+            if not update_install.idle(self.app):
+                self.render()
+                return
+            if (not self.confirm_restart(version) or self.kind!="settings"
+                    or not update_install.idle(self.app)):
+                self.render()
+                return
+        package,self.update_package = self.update_package,None
+        cancel = self.update_cancel = Event()
+        self.progress = 0
+        stage = "preparing" if installing else "downloading"
+        self.show_release(stage,version)
+
+        def run():
+            result,error = None,""
+            try:
+                if installing:
+                    result = update_install.prepare(package,cancel)
+                else:
+                    result = update_install.download(version,lambda n:self.download_progress.emit(cancel,n),cancel)
+            except app_release.UpdateCancelled:
+                cancel.set()
+            except app_release.UpdateError as exc:
+                error = str(exc)
+            except Exception as exc:
+                logging.warning("更新失败 %s",type(exc).__name__)
+                error = "更新失败，请重新检查更新"
+            try:
+                self.update_finished.emit(cancel,stage,result,error)
+            except RuntimeError:  # 窗口已销毁
+                if installing and result is not None:
+                    result.cancel()
+
+        Thread(target=run,name="release-"+stage,daemon=True).start()
+
+    def finish_update(self, cancel, stage, result, error):
+        version = self.update_result[1]
+        self.update_cancel = None
+        if stage=="preparing" and result is not None:
+            # 后台准备期间可能已开始匹配。只有在 GUI 线程再次确认后才交给安装器。
+            try:
+                if not cancel.is_set() and self.kind=="settings" and update_install.idle(self.app):
+                    result.authorize()
+                    self.app.qt.quit()
+                    return
+                cancel.set()
+            except app_release.UpdateError as exc:
+                error = str(exc)
+            result.cancel()
+        if cancel.is_set():
+            self.show_release("new",version)
+        elif error:
+            self.show_release("failed",version,error)
+        else:
+            self.update_package = result
+            self.show_release("ready",version)
 
     def change_startup(self, checked):
         open_startup.request_change(checked)
@@ -201,6 +300,9 @@ class ToolsPane(QWidget):
             self.render(reset=True)
 
     def leave(self):
+        if self.update_result[0]=="preparing":
+            self.stop_update()
+        self.progress_label = None
         if self.key_editor:
             self.key_editor.reject()
         self.key_error = ""
@@ -270,21 +372,28 @@ class ToolsPane(QWidget):
         settings = getattr(a,"settings",{})
         if self.kind=="settings":
             self.autostart = open_startup.enabled()
+            status = self.update_result[0]
+            self.install_blocked = status=="ready" and not update_install.idle(a)
+            if status=="preparing" and not update_install.idle(a):
+                self.stop_update()
+                self.update_result = ("cancelling",self.update_result[1])
             self.hotkeys = normalize(settings.get("hotkeys"))
             keys = getattr(a,"keys",None)
             self.blocked = frozenset(keys.manager.blocked) if keys else frozenset()
         key = (self.kind,self.generation,self.loading,self.expanded,self.body.width(),a.theme,a.patch,
                (a.step,a.playing,a.hidden,a.monitor.ocr_enabled,settings.get("zoom"),settings.get("opacity"),
                 self.autostart,self.update_result,settings.get("close_to_tray",True),bool(settings.get("position")),
-                self.hotkeys,self.blocked)
+                self.hotkeys,self.blocked,self.install_blocked,self.update_error)
                if self.kind=="settings" else (a.patch,a.hub.revision))
-        if not reset and self.signature==key:
+        reveal = self.kind=="settings" and self.reveal_update and self.isVisible()
+        if not reset and self.signature==key and not reveal:
             return
         self.signature = key
         scroll = 0 if reset else self.body.verticalScrollBar().value()
         state = self.data.get("state",{})
         hero = _hero(a,state["champion"]) if state else {}
         page = ToolPage(self,state,hero,{}, {})
+        self.progress_label = None
         if self.kind=="settings":
             page.settings(settings)
         elif self.loading:
@@ -304,6 +413,9 @@ class ToolsPane(QWidget):
         if old:
             old.deleteLater()
         self.body.setWidget(page.page)
+        if reveal:
+            self.reveal_update = False
+            scroll = self.body.verticalScrollBar().maximum()
         self.body.verticalScrollBar().setValue(scroll)
         if focus:
             for widget in page.page.findChildren(QWidget):
@@ -419,13 +531,19 @@ class ToolPage(Pages):
         self.label(lines,f"助手版本  {app_release.VERSION}","Name",wrap=True)
         status,ver = pane.update_result
         patch = f"适用游戏补丁  {a.patch}" if a.patch else "正在同步游戏补丁"
-        info = {"current":"已是最新版本","error":"检查失败，请稍后重试","new":f"发现新版本  {ver}"}
-        self.label(lines,info.get(status,patch),"Warn" if status=="error" else "Hint",wrap=True)
-        update = self.button(row,{"checking":"检查中…","new":"前往下载"}.get(status,"检查更新"),
-                             (lambda:self.visit(app_release.RELEASE_URL)) if status=="new" else pane.check_updates,
-                             "go" if status=="new" else None,"Action")
-        update.setAccessibleName("检查更新" if status!="new" else "前往下载")
-        update.setEnabled(status!="checking")
+        ready = "排队、选人或对局期间无法安装" if pane.install_blocked else f"{ver} 已下载，更新将保留设置"
+        info = {"current":"已是最新版本","error":"检查失败，请稍后重试","new":f"发现新版本  {ver}",
+                "downloading":f"正在下载  {pane.progress}%","ready":ready,"preparing":"正在准备安装…",
+                "cancelling":"正在取消…","failed":pane.update_error,"updated":f"已更新至 {ver}，设置已保留"}
+        hint = self.label(lines,info.get(status,patch),"Warn" if status in ("error","failed") else "Hint",wrap=True)
+        pane.progress_label = hint if status=="downloading" else None
+        title,action = {"checking":("检查中…",None),"new":("下载更新",pane.start_update),
+                        "downloading":("取消下载",pane.cancel_update),"ready":("重启安装",pane.start_update),
+                        "preparing":("取消安装",pane.cancel_update),"cancelling":("取消中…",None)
+                        }.get(status,("检查更新",pane.check_updates))
+        update = self.button(row,title,action,None,"Action")
+        update.setAccessibleName(title)
+        update.setEnabled(action is not None and not (status=="ready" and pane.install_blocked))
         self.sep(group)
         links = self.box(group,vertical=pane.body.width()<self.px(395),pad=(0,7),space=3)
         for title,path in (("使用指南","/blob/main/docs/guide.md"),("反馈问题","/issues"),("项目主页","")):

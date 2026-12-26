@@ -2,7 +2,7 @@
 
 ## 快速开始
 
-1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.1/Haido-Setup-1.0.1.exe)**，双击安装。支持 64 位 Windows 10 / 11。
+1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.2/Haido-Setup-1.0.2.exe)**，双击安装。支持 64 位 Windows 10 / 11。
 2. 从开始菜单打开 **海斗助手**，按需选择是否开机自启。助手会驻留在系统托盘，单击魄罗图标或使用默认快捷键 **Ctrl + Alt + D** 打开主窗口。
 3. 打开《英雄联盟》，进入**海克斯大乱斗**。选人、购物、升级和选择强化时会自动出现提示，大厅和排队时保持隐藏。建议使用无边框模式。
 
@@ -27,7 +27,11 @@
 
 首次使用需要联网。
 
-升级前先右键托盘选择 **退出海斗助手**，再将[最新版](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/latest)安装到原目录。安装包未做代码签名，可用发布页的 `.sha256` 文件校验。
+## 更新
+
+从 1.0.2 起，在 **设置 → 关于海斗助手** 点击 **检查更新 → 下载更新 → 重启安装**。下载后会自动校验，等你确认才重启助手。自启、快捷键、主题和浮窗设置都会保留。
+
+使用 1.0.0 或 1.0.1 时，请先从托盘退出助手，再把[最新版](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/latest)安装到原目录一次。安装包未做代码签名，可用发布页的 `.sha256` 文件[校验](docs/development.md#校验安装包)。
 
 期待各位玩家的使用和反馈。
 

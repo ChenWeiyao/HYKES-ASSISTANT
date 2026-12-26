@@ -18,6 +18,12 @@ try {
     & $Python @common --onedir --name $name --distpath dist --exclude-module tests --add-data "$root\ocr_bridge.cs;." --hidden-import lxml.etree --hidden-import lxml._elementpath --hidden-import bs4.builder._lxml main.py
     if ($LASTEXITCODE -ne 0) { throw "Client build failed" }
     $out = Join-Path $root "dist\$name"
+    $compiler = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+    $updater = Join-Path $out "_internal\HaidoUpdate.exe"
+    & $compiler /target:winexe /platform:x64 /optimize+ /nologo /utf8output /codepage:65001 "/out:$updater" "$root\packaging\windows\HaidoUpdate.cs"
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $updater -PathType Leaf)) {
+        throw "Updater build failed"
+    }
     & $Python -I packaging/windows/notices.py "$out\_internal" $MakeNSIS
     if ($LASTEXITCODE -ne 0) { throw "License collection failed" }
     $bad = Get-ChildItem -LiteralPath $out -File -Recurse | Where-Object {

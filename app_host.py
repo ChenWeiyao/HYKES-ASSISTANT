@@ -5,6 +5,7 @@ from ctypes import wintypes as wt
 import logging
 import os
 import sys
+from threading import Thread
 import time
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from reroll import OfferTracker
 from quest_signal import QuestSignal
 from playstyle import label as style_label
 from league import LIVE_PHASES
+import app_release
+import update_install
 from hotkey_runtime import Hotkeys
 import open_startup
 
@@ -522,6 +525,7 @@ def run():
     p.add_argument("--demo",action="store_true")
     p.add_argument("--check",action="store_true")
     p.add_argument("--autostart",action="store_true")
+    p.add_argument("--updated", help=argparse.SUPPRESS)
     opts = p.parse_args()
     CACHE.mkdir(parents=True,exist_ok=True)
     logging.basicConfig(filename=str(CACHE/"app.log"),level=logging.WARNING,encoding="utf-8",
@@ -542,7 +546,7 @@ def run():
     if not opts.check and not mutex.tryLock(50):
         (CACHE/"show").touch()
         return 0
-    if not opts.check and not opts.autostart:
+    if not opts.check and not opts.autostart and not opts.updated:
         open_startup.first_start()
     app = Controller(qt,opts)
     show_file = CACHE/"show"
@@ -557,6 +561,16 @@ def run():
         from check_ui import exercise
         QTimer.singleShot(2400,lambda: exercise(app))
     else:
+        if opts.updated:
+            def confirm_update():
+                if update_install.started(opts.updated):
+                    app.panel.tools.show_release("updated", app_release.VERSION)
+                    if update_install.idle(app):
+                        app.open_panel("settings")
+            QTimer.singleShot(1200, confirm_update)
+        if getattr(sys, "frozen", False):
+            QTimer.singleShot(7000, lambda: Thread(target=update_install.cleanup,
+                                                   name="update-cleanup", daemon=True).start())
         app.reopen = QTimer()
         app.reopen.timeout.connect(show_again)
         app.reopen.start(1200)
