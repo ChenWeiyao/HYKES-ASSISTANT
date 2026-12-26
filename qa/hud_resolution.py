@@ -38,9 +38,9 @@ def cases():
                lines=[("成装","贪欲九头蛇 → 巨型九头蛇","2,100","build"),
                       ("理由","现在可合，随后转联动装","","build")],
                component=dict(name="考尔菲德的战锤",cost=1050,reason="成装配件"))
-    confirm=dict(quest,quest_pending="终极九头蛇",quest_key=True,dead=True)
+    confirm=dict(quest,quest_pending="终极九头蛇",quest_key="Ctrl+Alt+Shift+F11",dead=True)
     return [select, cards, level, shop, dict(shop,dead=True), stats, quest, confirm,
-            dict(cards,quest_pending="升级：无尽之刃",quest_key=True)]
+            dict(cards,quest_pending="升级：无尽之刃",quest_key="Ctrl+Alt+Y")]
 
 
 def run():

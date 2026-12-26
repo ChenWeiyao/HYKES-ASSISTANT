@@ -19,6 +19,8 @@ from monitor import STEPS
 from review_moments import highlights
 import app_release
 import open_startup
+from hotkey_config import DEFAULTS, TITLES, candidate, normalize
+from shortcut_editor import ShortcutEditor
 
 PROJECT = "https://github.com/ChenWeiyao/HYKES-ASSISTANT"
 
@@ -86,6 +88,8 @@ class ToolsPane(QWidget):
         self.signature = None
         self.loaded.connect(self.accept_result, Qt.QueuedConnection)
         self.update_result = ("", "")
+        self.key_editor = None
+        self.key_error = ""
         self.release_checked.connect(self.show_release, Qt.QueuedConnection)
         layout = panel.box(self, True)
         self.top, self.nav = panel.area("Top")
@@ -135,6 +139,40 @@ class ToolsPane(QWidget):
         self.signature = None
         self.render()
 
+    def candidate_for(self, action, **changes):
+        return candidate(self.hotkeys,action,**changes)
+
+    def edit_key(self, action):
+        if self.key_editor:
+            return
+        self.key_error = ""
+        dialog = self.key_editor = ShortcutEditor(self,action,self.hotkeys[action])
+        try:
+            dialog.exec_()
+        finally:
+            self.key_editor = None
+            dialog.deleteLater()
+        if self.kind=="settings":
+            self.signature = None
+            self.render()
+
+    def switch_keys(self, actions, enabled=None):
+        self.key_error = ""
+        try:
+            updated = self.hotkeys
+            if enabled is None:
+                updated = {name:dict(entry,key=DEFAULTS[name]) for name,entry in updated.items()}
+            else:
+                for name in actions:
+                    updated = candidate(updated,name,enabled=enabled)
+            self.app.change_shortcuts(updated)
+        except ValueError as exc:
+            self.key_error = str(exc)
+        except OSError:
+            self.key_error = "未能保存快捷键，请检查用户目录权限"
+        self.signature = None
+        self.render()
+
     def apply_theme(self):
         self.scale, self.colors = self.panel.scale, self.panel.colors
         self.signature = None
@@ -163,6 +201,9 @@ class ToolsPane(QWidget):
             self.render(reset=True)
 
     def leave(self):
+        if self.key_editor:
+            self.key_editor.reject()
+        self.key_error = ""
         self.generation += 1
         self.kind, self.data, self.signature = "", {}, None
         self.loading = self.expanded = False
@@ -229,9 +270,13 @@ class ToolsPane(QWidget):
         settings = getattr(a,"settings",{})
         if self.kind=="settings":
             self.autostart = open_startup.enabled()
+            self.hotkeys = normalize(settings.get("hotkeys"))
+            keys = getattr(a,"keys",None)
+            self.blocked = frozenset(keys.manager.blocked) if keys else frozenset()
         key = (self.kind,self.generation,self.loading,self.expanded,self.body.width(),a.theme,a.patch,
                (a.step,a.playing,a.hidden,a.monitor.ocr_enabled,settings.get("zoom"),settings.get("opacity"),
-                self.autostart,self.update_result,settings.get("close_to_tray",True),bool(settings.get("position")))
+                self.autostart,self.update_result,settings.get("close_to_tray",True),bool(settings.get("position")),
+                self.hotkeys,self.blocked)
                if self.kind=="settings" else (a.patch,a.hub.revision))
         if not reset and self.signature==key:
             return
@@ -341,16 +386,31 @@ class ToolPage(Pages):
             if a.playing:
                 self.label(row,"请在对局结束后体验","Hint",wrap=True,grow=1)
         row.addStretch()
-        self.head("常用快捷键")
+        header = self.head("全局快捷键")
+        any_on = any(item["enabled"] for item in pane.hotkeys.values())
+        self.button(header,"全部关闭" if any_on else "全部开启",
+                    lambda:pane.switch_keys(DEFAULTS,not any_on),None,"Plain")
+        reset = self.button(header,"还原键位",lambda:pane.switch_keys(DEFAULTS),None,"Plain")
+        reset.setToolTip("恢复六组默认键位，保留各项开关")
         group = self.group()
-        for i,(title,key) in enumerate((("打开或收起主窗口","D"),("暂停或恢复提示","H"),
-                                       ("切换鼠标穿透","J"),("切换出装流派","B"),
-                                       ("比较海克斯","K"),("确认已选强化","Y"))):
+        for i,(name,item) in enumerate(pane.hotkeys.items()):
             if i:
                 self.sep(group)
-            row = self.box(group,pad=(0,8))
-            self.label(row,title,"Sub",grow=1,wrap=True)
-            self.label(row,f"Ctrl + Alt + {key}","Shortcut")
+            row = self.box(group,pad=(0,4),space=5)
+            title = TITLES[name]
+            blocked = name in pane.blocked
+            self.label(row,title+(" · 已占用" if blocked else ""),"Warn" if blocked else "Sub",grow=1,wrap=True)
+            edit = self.button(row,item["key"],lambda action=name:pane.edit_key(action),None,"Key")
+            edit.setToolTip("点击修改快捷键")
+            edit.setAccessibleName("修改"+title+"快捷键")
+            switch = Switch(pane,title,item["enabled"],
+                            lambda checked,action=name:pane.switch_keys([action],checked))
+            switch.setToolTip("停用快捷键" if item["enabled"] else "启用快捷键")
+            row.addWidget(switch)
+        if pane.key_error:
+            self.note(pane.key_error,"Warn")
+        elif pane.blocked:
+            self.note("标为已占用的快捷键暂不可用，点击键位可修改。","Warn")
         self.head("关于海斗助手")
         group = self.group()
         row = self.box(group,pad=(0,10))

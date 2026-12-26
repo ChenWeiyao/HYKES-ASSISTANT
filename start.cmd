@@ -46,7 +46,7 @@ copy /y "requirements.txt" "%snapshot%" >nul
 if errorlevel 1 goto env_error
 
 :launch
-echo 正在启动海斗助手。按 Ctrl + Alt + D 打开桌面窗口。
+echo 正在启动海斗助手。单击托盘魄罗图标打开主窗口。
 start "" ".venv\Scripts\pythonw.exe" -X utf8 "main.py"
 if errorlevel 1 goto launch_error
 popd

@@ -368,7 +368,8 @@ class Pages:
             self.note("英雄胜率    "+"     ".join(LABELS[s]+" "+percent(n) for s,n in rates.items()))
         self.note("成装先后会影响历史胜率。单件数据不代表购买顺序。")
         if self.state.get("live"):
-            self.note("局内浮窗显示时，可按 Ctrl + Alt + B 切换流派。")
+            key = getattr(self.app,"shortcut",lambda _: "")("style")
+            self.note(f"局内浮窗显示时，可按 {key} 切换流派。" if key else "右键托盘图标可切换本局流派。")
 
     def augment(self,group,row,brief=False):
         line=self.box(group,pad=(0,10 if brief else 14),space=12 if not self.small else 8)

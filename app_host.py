@@ -28,6 +28,7 @@ from reroll import OfferTracker
 from quest_signal import QuestSignal
 from playstyle import label as style_label
 from league import LIVE_PHASES
+from hotkey_runtime import Hotkeys
 import open_startup
 
 PREFS = ROOT / "preferences.json"
@@ -37,39 +38,17 @@ ACTIVE = LIVE_PHASES | {"ChampSelect"}
 class Keys(QAbstractNativeEventFilter):
     def __init__(self, app):
         super().__init__()
-        self.handlers = {}
-        self.quest_enabled = False
-        for n, (key, handler) in enumerate((("H",app.toggle_visible), ("J",app.toggle_lock),
-                                              ("K",app.compare), ("D",app.toggle_panel),
-                                              ("B",app.cycle_style)), 3651):
-            if user.RegisterHotKey(None,n,0x4003,ord(key)):
-                self.handlers[n] = handler
-            else:
-                logging.warning("全局热键不可用 Ctrl+Alt+%s",key)
+        self.manager = Hotkeys(user, app.settings.get("hotkeys"), app.dispatch_key)
         app.qt.installNativeEventFilter(self)
-
-    def quest_key(self, callback):
-        # 只在唯一待确认任务出现时临时注册，避开其他应用已占用的热键。
-        key = 3656
-        if bool(callback) != self.quest_enabled:
-            self.quest_enabled = bool(callback)
-            if callback and user.RegisterHotKey(None,key,0x4003,ord("Y")):
-                self.handlers[key] = callback
-            elif not callback and key in self.handlers:
-                user.UnregisterHotKey(None,key)
-                del self.handlers[key]
-        return key in self.handlers
 
     def nativeEventFilter(self, kind, msg):
         m = wt.MSG.from_address(int(msg))
-        if m.message == 0x312 and m.wParam in self.handlers:
-            QTimer.singleShot(0,self.handlers[m.wParam])
-            return True, 0
+        if m.message==0x312:
+            code, combo = m.wParam, m.lParam
+            if self.manager.action_for(code,combo):
+                QTimer.singleShot(0,lambda:self.manager.deliver(code,combo))
+                return True, 0
         return False, 0
-
-    def close(self):
-        for n in self.handlers:
-            user.UnregisterHotKey(None,n)
 
 
 class Controller(QObject):
@@ -113,6 +92,7 @@ class Controller(QObject):
         home = game_screen() or min(qt.screens(),key=lambda s:s.geometry().x())
         self.island.locate(home)
         self.last_game_screen = home.name()
+        self.keys = None
         self.panel = Panel(self)
         self.menu = QMenu()
         self.tray = QSystemTrayIcon(self.icon)
@@ -162,9 +142,9 @@ class Controller(QObject):
     def init_menu(self):
         def add(label,func):
             return self.menu.addAction(label,func)
-        add("英雄与详情    Ctrl+Alt+D",self.toggle_panel)
-        add("对比海克斯    Ctrl+Alt+K",self.compare)
-        self.style_menu=self.menu.addMenu("本局流派    Ctrl+Alt+B")
+        self.panel_action=add("英雄与详情",self.toggle_panel)
+        self.compare_action=add("对比海克斯",self.compare)
+        self.style_menu=self.menu.addMenu("本局流派")
         add("数据来源",lambda:self.open_panel("source"))
         self.menu.addSeparator()
         self.history_act=add("对局复盘",lambda:self.open_panel("review"))
@@ -211,8 +191,14 @@ class Controller(QObject):
             action.setChecked(pct==self.settings.get("opacity",65))
         self.next_act.setVisible(self.step>=0)
         self.next_act.setText("下一步 · "+STEPS[(self.step+1)%len(STEPS)])
-        self.lock_act.setText(("关闭" if self.locked else "开启")+"鼠标穿透    Ctrl+Alt+J")
-        self.visibility.setText(("恢复" if self.hidden else "暂停")+"自动提示    Ctrl+Alt+H")
+        def name(label,action):
+            key = self.shortcut(action)
+            return label + ("    "+key if key else "")
+        self.panel_action.setText(name("英雄与详情","panel"))
+        self.compare_action.setText(name("对比海克斯","compare"))
+        self.style_menu.setTitle(name("本局流派","style"))
+        self.lock_act.setText(name(("关闭" if self.locked else "开启")+"鼠标穿透","lock"))
+        self.visibility.setText(name(("恢复" if self.hidden else "暂停")+"自动提示","visible"))
         self.theme_act.setText("切换至"+("浅色" if self.theme=="dark" else "深色"))
         self.ocr_act.setText(("关闭" if self.monitor.ocr_enabled else "开启")+"商店、属性和海克斯识别")
 
@@ -237,6 +223,28 @@ class Controller(QObject):
         options = ["",*(s for s in style["options"] if s!=style["automatic"]),style["automatic"]]
         active = style["key"] if style["manual"] else ""
         self.choose_style(options[(options.index(active)+1)%len(options)])
+
+    def shortcut(self, action):
+        return self.keys.manager.active(action) if self.keys else ""
+
+    def dispatch_key(self, action):
+        editor = self.panel.tools.key_editor
+        if editor is not None:
+            editor.capture(self.shortcut(action))
+            return
+        handlers = {"visible":self.toggle_visible, "lock":self.toggle_lock, "panel":self.toggle_panel,
+                    "style":self.cycle_style, "compare":self.compare, "quest":self.confirm_quest}
+        handlers[action]()
+
+    def change_shortcuts(self, config):
+        def persist(updated):
+            save(PREFS, dict(self.settings,hotkeys=updated))
+            self.settings["hotkeys"] = updated
+        if self.keys:
+            self.keys.manager.apply(config,persist)
+        else:
+            self.settings["hotkeys"] = config
+        self.panel.signature = None
 
     def refresh(self):
         self.refresh_after = time.monotonic()+20
@@ -471,7 +479,8 @@ class Controller(QObject):
             self.gate.pause_level()
         if self.keys:
             active = self.presented and self.view.get("quest_pending")
-            bound = self.keys.quest_key(self.confirm_quest if active else None)
+            self.keys.manager.set_quest(active)
+            bound = self.shortcut("quest")
             if active and bound != self.view.get("quest_key"):
                 self.view["quest_key"] = bound
                 self.island.update()
@@ -501,7 +510,8 @@ class Controller(QObject):
         self.monitor.stop.set()
         self.monitor.ocr_wake.set()
         if self.keys:
-            self.keys.close()
+            self.qt.removeNativeEventFilter(self.keys)
+            self.keys.manager.close()
         self.hub.close()
         self.tray.hide()
 

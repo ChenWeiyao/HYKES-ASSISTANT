@@ -4,7 +4,7 @@ import re
 import requests
 
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 RELEASE_URL = "https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/latest"
 _LATEST = "https://api.github.com/repos/ChenWeiyao/HYKES-ASSISTANT/releases/latest"
 _TAG = re.compile(r"v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))")

@@ -15,7 +15,7 @@ SetCompressorDictSize 16
 !ifndef DIST
   !define DIST "..\..\dist"
 !endif
-!define VERSION "1.0.0"
+!define VERSION "1.0.1"
 !define PRODUCT "海斗助手"
 !define OLD_LINK "海斗助手（开箱版）.lnk"
 !define MENU_LINK "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
@@ -36,7 +36,7 @@ OutFile "${DIST}\Haido-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\HaidoOpen"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 BrandingText "${PRODUCT}   ${VERSION}"
-VIProductVersion "1.0.0.0"
+VIProductVersion "1.0.1.0"
 VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${PRODUCT} 安装程序"
@@ -47,7 +47,7 @@ VIAddVersionKey "LegalCopyright" "© ChenWeiyao"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TEXT "${PRODUCT}已安装。可从开始菜单或安装目录启动应用。$\r$\n$\r$\n首次启动可选择是否开机自启。按 Ctrl + Alt + D 打开桌面窗口。"
+!define MUI_FINISHPAGE_TEXT "${PRODUCT}已安装。可从开始菜单或安装目录启动应用。$\r$\n$\r$\n首次启动可选择是否开机自启。单击托盘魄罗图标打开主窗口。"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES

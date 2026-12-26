@@ -438,9 +438,14 @@ class Island(QWidget):
         if pending := self.view.get("quest_pending"):
             short = short_name(pending)
             self.box(13,h-35,w-26,1,0,"line")
-            self.text("若选"+short,13,h-34,114,29,"aqua",True)
-            hint = "Ctrl+Alt+Y 确认" if self.view.get("quest_key") else "详情页标记已选"
-            self.text(hint,129,h-34,w-142,29,"text",right=True)
+            key = self.view.get("quest_key")
+            hint = f"{key} 确认" if key else "详情页标记已选"
+            left = "若选"+short
+            split = 13+QFontMetrics(font(HUD_SIZE,True)).horizontalAdvance(left)+6
+            if key and QFontMetrics(font(HUD_SIZE)).horizontalAdvance(hint)>w-13-split:
+                hint = key
+            self.text(left,13,h-34,split-15,29,"aqua",True)
+            self.text(hint,split,h-34,w-13-split,29,"text",right=True)
         p.end()
 
     def text(self, s, x, y, width, height, color="text", bold=False, right=False, num=False, center=False):

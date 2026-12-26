@@ -7,10 +7,12 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from qa.desktop_review import Fixture, QApplication, QTest, Qt, settle
-from qa.review_ui import button, check
+from qa.review_ui import button, check, OUT
 from PyQt5.QtWidgets import QMenu
 from PyQt5.QtGui import QCloseEvent
 from desk_tools import Switch
+from shortcut_editor import ShortcutEditor
+from hotkey_config import DEFAULTS, TITLES
 import open_startup
 
 
@@ -22,6 +24,7 @@ def run():
     a.state = {"phase":"Lobby"}
     a.settings = {}
     a.setting = a.settings.__setitem__
+    a.change_shortcuts = lambda config:a.setting("hotkeys",config)
     a.toggle_visible = lambda: setattr(a, "hidden", not a.hidden)
     a.toggle_ocr = lambda: setattr(a.monitor, "ocr_enabled", not a.monitor.ocr_enabled)
     a.reset_position = Mock()
@@ -88,7 +91,35 @@ def run():
                 p.resize(p.px(w),p.px(744))
                 p.tools.body.verticalScrollBar().setValue(0)
                 check(p,f"settings-{theme}-{w}-{z}")
-                assert len(p.tools.body.widget().findChildren(Switch))==5
+                assert len(p.tools.body.widget().findChildren(Switch))==11
+                if w in (360,1080):
+                    editor = ShortcutEditor(p.tools,"panel",p.tools.hotkeys["panel"])
+                    editor.setAttribute(Qt.WA_DontShowOnScreen)
+                    editor.show()
+                    QTest.qWait(40)
+                    QTest.keyClick(editor.base,Qt.Key_H,Qt.ControlModifier|Qt.AltModifier)
+                    assert not editor.save.isEnabled() and "暂停" in editor.info.text()
+                    QTest.keyClick(editor.base,Qt.Key_F11,Qt.ControlModifier|Qt.AltModifier|Qt.ShiftModifier)
+                    assert editor.combo=="Ctrl+Alt+Shift+F11" and editor.save.isEnabled()
+                    assert editor.grab().save(str(OUT/f"editor-{theme}-{w}-{z}.png"))
+                    QTest.keyClick(editor.base,Qt.Key_Escape)
+                    assert not editor.isVisible() and "hotkeys" not in a.settings
+                    editor.deleteLater()
+    editor = ShortcutEditor(p.tools,"panel",p.tools.hotkeys["panel"])
+    editor.capture("Ctrl+Shift+F8")
+    editor.save.click()
+    settle(p)
+    assert button(p,"Ctrl+Shift+F8").isVisible()
+    flip(TITLES["panel"])
+    button(p,"还原键位").click()
+    settle(p)
+    assert p.tools.hotkeys["panel"]=={"enabled":False,"key":DEFAULTS["panel"]}
+    button(p,"全部关闭").click()
+    settle(p)
+    assert not any(item["enabled"] for item in p.tools.hotkeys.values())
+    button(p,"全部开启").click()
+    settle(p)
+    assert all(item["enabled"] for item in p.tools.hotkeys.values())
     for status,version in (("error",""),("current","1.0.0"),("new","1.1.0")):
         with patch("app_release.check_latest",return_value=(status,version)):
             button(p,"检查更新").click()

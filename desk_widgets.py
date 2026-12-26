@@ -96,7 +96,9 @@ def style(theme, scale=1):
     QLabel#Warn {font-size:13px; color:%(alert)s;}
     QLabel#Tier {font-size:13px; color:%(platinum)s;}
     QLabel#Badge {font-size:13px; color:%(accent)s; background:%(soft)s; border-radius:6px; padding:3px 8px;}
-    QLabel#Shortcut {font:600 13px 'Segoe UI'; color:%(sub)s; background:%(key)s; border-radius:6px; padding:3px 9px;}
+    QPushButton#Key {font:600 13px 'Segoe UI'; color:%(accent)s; background:%(soft)s; border-radius:6px; padding:4px 9px; min-width:84px;}
+    QPushButton#Key:hover,QPushButton#Key:focus {border-color:%(focus)s;}
+    QPushButton#FilterBtn:checked {color:%(accent)s; background:%(soft)s; border-color:%(focus)s;}
     QLabel#Lead {font-size:14px; color:%(accent)s; font-weight:600;}
     QLabel#Advice {font-size:16px; font-weight:600;}
     QLabel#Victory {font-size:17px; color:%(good)s; font-weight:600;}
