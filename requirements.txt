@@ -3,6 +3,7 @@ PyQt5==5.15.10
 PyQt5-Qt5==5.15.2
 PyQt5-sip==12.13.0
 requests>=2.32,<3
+cryptography>=44,<51
 psutil>=5.9,<8
 beautifulsoup4>=4.12,<5
 lxml>=5,<7

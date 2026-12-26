@@ -24,6 +24,7 @@ preferences.json
 *.key
 *.pfx
 *.dpapi
+*.key
 *.spec
 *.nsislog
 /内测管理/

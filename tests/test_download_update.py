@@ -95,7 +95,8 @@ class DownloadTest(unittest.TestCase):
         previous = self.folder/self.name
         previous.write_bytes(b"previous")
         for chunks in ([b"abcdefg"],[b"abc"],[b"123456"],requests.Timeout()):
-            self.session.get.side_effect = [self.meta,self.response]
+            # 短读和网络超时会从其他线路重新下载。全部线路失败也要保留原文件。
+            self.session.get.side_effect = [self.meta,self.response]+[requests.Timeout()]*len(updates._MIRRORS)
             self.response.iter_content.side_effect = lambda _: chunks
             if isinstance(chunks,Exception):
                 self.response.iter_content.side_effect = chunks

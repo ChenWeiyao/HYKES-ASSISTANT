@@ -1,6 +1,7 @@
 param(
     [string]$Python = ".\.venv\Scripts\python.exe",
-    [string]$MakeNSIS = "makensis.exe"
+    [string]$MakeNSIS = "makensis.exe",
+    [switch]$SignUpdate
 )
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..\..")).Path
@@ -41,6 +42,10 @@ try {
     $file = Get-Item -LiteralPath "dist\Haido-Setup-$version.exe"
     $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     [IO.File]::WriteAllText($file.FullName+".sha256","$hash  $($file.Name)"+[Environment]::NewLine,[Text.Encoding]::ASCII)
+    if ($SignUpdate) {
+        & $Python -I -X utf8 packaging/windows/sign_update.py
+        if ($LASTEXITCODE -ne 0) { throw "Update manifest signing failed" }
+    }
     Write-Output $file.FullName
     Write-Output $hash
 } finally {
