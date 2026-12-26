@@ -1,0 +1,122 @@
+"""仅用合成卡片验证同帧复读，所有子进程都走禁用屏幕采样的入口。"""
+import base64
+import io
+import os
+from pathlib import Path
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from ocr import Scanner, _compile
+
+
+NAMES = ["杀戮时间到了", "缩小射线", "魔法飞弹"]
+TITLES = ["295,79,98,15,杀戮时间到了", "605,79,66,15,缩小射线", "900,79,66,15,魔法飞弹"]
+PAIR = TITLES[0] + "\t" + TITLES[2]
+EMPTY = ("", "", "")
+
+
+class TestCardRecovery(unittest.TestCase):
+    def test_thin_character_and_single_character_title(self):
+        s = Scanner()
+        names = NAMES+["一起抱抱", "邦！", "珠光手镯"]
+        for raw, title in (
+            ("610,86,14,1,一\t625,79,45,15,起抱抱", "一起抱抱"),
+            ("624,79,15,15,邦\t642,79,3,13,！", "邦！"),
+            ("610,79,60,15,珠光手濁", "珠光手镯"),
+            ("610,79,60,15,珠光手躅", "珠光手镯"),
+        ):
+            self.assertEqual(s._choices(PAIR+"\t"+raw, names), [NAMES[0],title,NAMES[2]])
+        for raw in ("624,79,15,15,邦", "625,79,45,15,起抱抱", "624,79,15,15,邦邦"):
+            self.assertEqual(s._choices(PAIR+"\t"+raw, names), [NAMES[0],NAMES[2]])
+
+    def test_each_missing_slot_in_left_to_right_order(self):
+        s = Scanner()
+        for i, title in enumerate(TITLES):
+            pair = "\t".join(t for t in TITLES if t != title)
+            with self.subTest(i=i), patch.object(s, "_read", return_value=title) as reply:
+                self.assertEqual(s._choices("\x02" + pair, NAMES), NAMES)
+                self.assertEqual(s.choice_slots, tuple(NAMES))
+                self.assertTrue(reply.call_args.args[0].startswith(b"retry "))
+                reply.assert_called_once()
+
+    def test_no_reuse_after_partial_refresh_or_unavailable_slot(self):
+        s = Scanner()
+        self.assertEqual(s._choices("\t".join(TITLES), NAMES), NAMES)
+        with patch.object(s, "_read", return_value="") as reply:
+            self.assertEqual(s._choices("\x02" + PAIR, NAMES), [NAMES[0], NAMES[2]])
+            self.assertEqual(s.choice_slots, (NAMES[0], "", NAMES[2]))
+            self.assertEqual(s._choices(TITLES[1], NAMES), [])
+            self.assertEqual(s.choice_slots, EMPTY)
+            reply.assert_called_once()
+
+    def test_no_guess_from_alias_text_fragments_conflicts_or_wrong_geometry(self):
+        s = Scanner()
+        names = NAMES + ["罪恶快感", "罪恶快感！", "俯冲轰炸"]
+        for detail in (
+            "605,79,64,15,缩小射", "605,79,64,15,获得缩小射线", "605,79,64,15,俯冲炸",
+            "605,79,64,15,罪恶快感", "605,79,64,15,魔法飞弹", "605,105,64,15,缩小射线",
+            "605,79,64,8,缩小射线", "795,79,64,15,缩小射线", "504,79,260,15,缩小射线",
+            TITLES[1] + "\t707,79,38,15,台风",
+        ):
+            with self.subTest(detail=detail), patch.object(s, "_read", return_value=detail):
+                self.assertEqual(s._choices("\x02" + PAIR, names), [NAMES[0], NAMES[2]])
+        with patch.object(s, "_read", return_value=TITLES[1]):
+            raw = "\x02" + PAIR + "\t585,79,108,15,获得缩小射线"
+            self.assertEqual(s._choices(raw, names), [NAMES[0], NAMES[2]])
+
+    def test_no_retry_for_full_single_unaligned_or_blocked_frame(self):
+        s = Scanner()
+        for frame in (
+            "\t".join(TITLES), TITLES[0], PAIR + "\t586,20,101,24,暂离警告",
+            "414,79,98,15,杀戮时间到了\t605,79,66,15,缩小射线",
+        ):
+            with self.subTest(frame=frame), patch.object(s, "_read", return_value="") as reply:
+                s._choices("\x02" + frame, NAMES)
+                reply.assert_called_once_with(b"done")
+
+    def test_stat_reread_protocol_unchanged(self):
+        s = Scanner()
+        titles = "295,79,98,15,攻击力碎片\t605,79,66,15,护甲碎片\t900,79,66,15,法术强度碎片"
+        detail = titles + "\t308,125,60,11,+9攻击力\t601,126,70,11,+8护甲\t887,126,90,11,+12.5法术强度"
+        with patch.object(s, "_read") as reply:
+            self.assertEqual(s._choices(titles + "\x01" + detail, NAMES), [])
+            self.assertEqual(s.choice_slots, EMPTY)
+            self.assertEqual([c["value"] for c in s.stat_cards], [9, 8, 12.5])
+            reply.assert_not_called()
+
+    @patch("ocr.os.name", "nt")
+    def test_lost_focus_during_retry_or_shop_pass_discards_slots(self):
+        s = Scanner()
+        for responses in (["\x02" + PAIR, None], [PAIR, None], [PAIR, "110,20,110,20,推荐所有物品"]):
+            with self.subTest(responses=responses), patch.object(s, "_read", side_effect=responses):
+                self.assertEqual(s.probe(NAMES, cards_first=True)[0], [])
+                self.assertEqual(s.choice_slots, EMPTY)
+
+    @unittest.skipUnless(os.name == "nt", "Windows 中文 OCR")
+    def test_bridge_rereads_requested_title_from_original_bitmap(self):
+        from PIL import Image, ImageDraw, ImageFont
+
+        pic = Image.new("RGB", (3196, 648), "#05161c")
+        draw = ImageDraw.Draw(pic)
+        font = ImageFont.truetype(str(Path(os.environ["WINDIR"]) / "Fonts" / "msyhbd.ttc"), 40)
+        for x, title in zip((862, 1598, 2334), NAMES):
+            draw.text((x, 216), title, font=font, anchor="mm", fill="#efe5cd")
+        buf = io.BytesIO()
+        pic.save(buf, "PNG")
+        data = base64.b64encode(buf.getvalue()) + b"\nretry 638 86 265 36\n"
+        out = subprocess.run([str(_compile()), "--fixture-review"], input=data,
+                             capture_output=True, check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+        lines = out.stdout.decode().splitlines()
+        if lines[0].startswith("!中文 OCR"):
+            self.skipTest("Windows 未安装中文 OCR 语言包")
+        self.assertTrue(lines[0].startswith("\x02"))
+        self.assertEqual(len(lines), 2)
+        s = Scanner()
+        # 仅在 Python 端模拟首读漏掉中列，复读结果必须来自上述同一张图。
+        with patch.object(s, "_read", return_value=lines[1]):
+            self.assertEqual(s._choices("\x02" + PAIR, NAMES), NAMES)
+
+
+if __name__ == "__main__":
+    unittest.main()

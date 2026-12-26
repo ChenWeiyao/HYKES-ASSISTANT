@@ -1,0 +1,115 @@
+"""用临时注册表和模拟版本响应检查设置。真实启动项与用户偏好不参与。"""
+import sys
+import winreg
+from pathlib import Path
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from qa.desktop_review import Fixture, QApplication, QTest, Qt, settle
+from qa.review_ui import button, check
+from PyQt5.QtWidgets import QMenu
+from PyQt5.QtGui import QCloseEvent
+from desk_tools import Switch
+import open_startup
+
+
+def run():
+    qt = QApplication(["settings-qa"])
+    qt.setQuitOnLastWindowClosed(False)
+    a = Fixture(qt)
+    a.playing = a.live = False
+    a.state = {"phase":"Lobby"}
+    a.settings = {}
+    a.setting = a.settings.__setitem__
+    a.toggle_visible = lambda: setattr(a, "hidden", not a.hidden)
+    a.toggle_ocr = lambda: setattr(a.monitor, "ocr_enabled", not a.monitor.ocr_enabled)
+    a.reset_position = Mock()
+    a.resize_island = lambda value:a.setting("zoom",value)
+    a.set_opacity = lambda value:a.setting("opacity",value)
+    p = a.panel
+    p.resize(1080,744)
+    p.show()
+    settle(p)
+    assert "补丁" in p.status.text() and a.patch in p.status.text()
+    p.settings_btn.click()
+    settle(p)
+
+    def switch(title):
+        return next(s for s in p.tools.body.widget().findChildren(Switch) if s.accessibleName()==title)
+
+    def flip(title):
+        old = switch(title).isChecked()
+        QTest.keyClick(switch(title), Qt.Key_Space)
+        settle(p)
+        assert switch(title).isChecked()!=old,title
+
+    tray = QMenu()
+    open_startup.add_to_tray(tray)
+    flip("开机自启")
+    tray.aboutToShow.emit()
+    assert open_startup.enabled() and tray.actions()[0].isChecked()
+    tray.actions()[0].trigger()
+    settle(p)
+    assert not switch("开机自启").isChecked() and not open_startup.enabled()
+    with patch("open_startup.set_enabled",side_effect=OSError),patch("open_startup.QMessageBox.warning") as warn:
+        switch("开机自启").click()
+        settle(p)
+        warn.assert_called_once()
+        assert not switch("开机自启").isChecked()
+    flip("开机自启")
+    for title in ("深色模式","自动提示","关闭时最小化到托盘"):
+        flip(title)
+        if title=="关闭时最小化到托盘":
+            with patch.object(qt,"quit") as quit_app:
+                p.closeEvent(QCloseEvent())
+                quit_app.assert_called_once()
+        flip(title)
+    with patch.object(qt,"quit") as quit_app:
+        p.closeEvent(QCloseEvent())
+        quit_app.assert_not_called()
+    flip("本机文字识别")
+    assert a.monitor.ocr_enabled
+    button(p,"恢复左上角").click()
+    a.reset_position.assert_called_once()
+    with patch.object(p,"menu",side_effect=lambda b,rows,v,cb:cb(*rows[-1])):
+        button(p,"100%").click()
+        settle(p)
+        button(p,"65%").click()
+        settle(p)
+    assert a.settings["zoom"]==130 and a.settings["opacity"]==95
+    a.settings.clear()
+    for z in (100,125,150):
+        a.island.screen_obj.logicalDotsPerInch = lambda:96*z/100
+        for theme in ("dark","light"):
+            a.theme = theme
+            p.apply_theme()
+            for w in (360,460,680,850,1080):
+                p.resize(p.px(w),p.px(744))
+                p.tools.body.verticalScrollBar().setValue(0)
+                check(p,f"settings-{theme}-{w}-{z}")
+                assert len(p.tools.body.widget().findChildren(Switch))==5
+    for status,version in (("error",""),("current","1.0.0"),("new","1.1.0")):
+        with patch("app_release.check_latest",return_value=(status,version)):
+            button(p,"检查更新").click()
+            settle(p)
+            assert p.tools.update_result==(status,version)
+    with patch("desk_tools.QDesktopServices.openUrl") as visit:
+        for title in ("前往下载","使用指南","反馈问题","项目主页"):
+            button(p,title).click()
+        assert visit.call_count==4
+        assert all(item.args[0].host()=="github.com" for item in visit.call_args_list)
+    p.close()
+    print("设置页 30 组布局、自启双向同步、回滚、关闭行为、更新与链接均通过")
+
+
+if __name__=="__main__":
+    key = "Software\\HaidoSettingsQA-"+uuid4().hex
+    with patch.object(open_startup,"RUN",key):
+        try:
+            run()
+        finally:
+            try:
+                winreg.DeleteKeyEx(winreg.HKEY_CURRENT_USER,key,winreg.KEY_WOW64_64KEY)
+            except FileNotFoundError:
+                pass
