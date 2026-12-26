@@ -16,7 +16,7 @@ SetCompressorDictSize 16
 !ifndef DIST
   !define DIST "..\..\dist"
 !endif
-!define VERSION "1.0.4"
+!define VERSION "1.0.5"
 !define PRODUCT "海斗助手"
 !define OLD_LINK "海斗助手（开箱版）.lnk"
 !define MENU_LINK "$SMPROGRAMS\${PRODUCT}\${PRODUCT}.lnk"
@@ -37,7 +37,7 @@ OutFile "${DIST}\Haido-Setup-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\HaidoOpen"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
 BrandingText "${PRODUCT}   ${VERSION}"
-VIProductVersion "1.0.4.0"
+VIProductVersion "1.0.5.0"
 VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 VIAddVersionKey "FileDescription" "${PRODUCT} 安装程序"

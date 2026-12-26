@@ -8,7 +8,7 @@ from skill_rules import available_skills, recommended_key
 from stat_advice import stat_options
 from component_plan import recommend_component
 from quest_plan import plan_quest, quest_status
-from gear_rules import REWARDS, canonical
+from gear_rules import REWARDS, canonical, task_condition
 from gear_synergy import gear_bonus
 from reroll import estimate_reroll, high_win
 from crit_plan import overflow_cost, panel_crit, plan_crit, retained_value
@@ -431,7 +431,6 @@ def augment_options(details, catalog, state, hero, counters, item_names):
             tags.insert(0,"已选联动")
         if "任务" in text and "已有装备" not in tags:
             score -= 1.2
-            tags.insert(0, "有前置条件")
         if "雪球" in text:
             tags.append("雪球联动")
         # 只显示具体协同或效果。来源数量不影响得分。
@@ -451,6 +450,10 @@ def augment_options(details, catalog, state, hero, counters, item_names):
         if key in ("罪恶快感","罪恶快感!"):
             why = "驾驶飞弹" if key.endswith("!") else "击杀加速"
         option = dict(rec, score=score, reason=why)
+        if "任务" in text:
+            condition = task_condition(rec, owned)
+            if condition:
+                option.update(condition=condition, reason=condition)
         if key in featured:
             option["high_win"] = featured[key]
         result.append(option)

@@ -47,6 +47,53 @@ def short_name(text):
     return SHORT.get(name, name.removeprefix("升级：")[:5])
 
 
+def task_condition(entry, owned):
+    """只读本版任务段，不能把赠品、奖励数值或上一版本的配方当成要求。"""
+    text = re.sub(r"[【】〖〗\s]", "", entry.get("description") or "")
+    steps = re.findall(r"任务[:：](?:需求[:：])?(.*?)(?=奖励[:：]|任务[:：]|$)", text)
+    if not steps:
+        return ""
+    goal = steps[0].split("。")[0].strip("；;")
+    rule = entry.get("gear_rule") or {}
+    parts = rule.get("parts")
+    if not parts and re.fullmatch(r"(持有|拥有)[\u4e00-\u9fff、，,]+", goal) and not re.search("[且或]", goal):
+        # 桌面复盘等入口可能只有原文，没有经过商店配方校验的 gear_rule。
+        parts = re.split(r"[、，,和与]", goal[2:])
+    if parts and all(parts):
+        missing = [name for name in parts if name not in owned]
+        if not missing:
+            return "所需装备已齐"
+        return ("还缺" if len(missing)<len(parts) else "需持有") + "、".join(missing)
+    layers = re.fullmatch(r"(?:持有|拥有)(.+?)且层数在(\d+)层或以上", goal)
+    if layers:
+        return f"{layers[1]}叠至 {layers[2]} 层"
+    if rule.get("progress"):
+        return rule["progress"]
+    if not goal:
+        return ""
+    goal = re.sub(r"(?:所选|指定)技能(?:技能)?", "所选技能", goal)
+    goal = goal.replace("敌方英雄","英雄")
+    hit = re.fullmatch(r"用所选技能命中(英雄|敌人)(\d+(?:/\d+)*)次", goal)
+    if hit:
+        levels = hit[2].split("/")
+        for step in steps[1:]:
+            more = re.match(r"用(?:所选|指定)技能(?:技能)?命中(?:敌方英雄|英雄|敌人)(\d+)次", step)
+            if more:
+                levels.append(more[1])
+        action = "所选技能命中"+hit[1]
+        if len(levels)>1:
+            return f"{action}，各档需 {'、'.join(levels)} 次"
+        return f"{action} {levels[0]} 次"
+    snipe = re.fullmatch(r"用技能狙击(\d+)个英雄", goal)
+    distance = re.search(r"从(\d+)码外", steps[0])
+    if snipe and distance:
+        return f"{distance[1]} 码外用技能命中英雄 {snipe[1]} 次"
+    goal = goal.replace("将普攻弹跳至英雄","普攻弹跳命中英雄")
+    if re.search(r"随局内状态变化|[?？]", goal):
+        return re.split(r"[（(？?]", goal)[0].rstrip("，") + "，数值看卡面"
+    return re.sub(r"(\d+)",r" \1 ",goal).strip()
+
+
 def version_rule(entry, shop):
     """从当前版本的正式描述中校验目标。机制文字变更且无法解释时停用旧路线。"""
     name = entry["name"]

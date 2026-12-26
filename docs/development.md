@@ -53,7 +53,7 @@ $python = Join-Path $envDir "Scripts\python.exe"
 将安装包和同名的 `.sha256` 文件下载到同一目录，在该目录打开 PowerShell。以下命令返回 `True` 表示文件与发布页提供的校验值一致。
 
 ```powershell
-$file = "Haido-Setup-1.0.4.exe"
+$file = "Haido-Setup-1.0.5.exe"
 (Get-FileHash $file -Algorithm SHA256).Hash -eq ((Get-Content "$file.sha256" -Raw) -split '\s+')[0]
 ```
 

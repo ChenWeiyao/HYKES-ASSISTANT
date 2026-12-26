@@ -5,9 +5,9 @@ from functools import lru_cache
 
 import psutil
 from gear_rules import short_name
-from PyQt5.QtCore import Qt, QPoint, QRect, QRectF, QPointF
+from PyQt5.QtCore import Qt, QPoint, QRect, QRectF, QPointF, QTimer
 from PyQt5.QtGui import (QColor, QPainter, QFont, QLinearGradient, QPainterPath,
-                         QPen, QPixmap, QIcon, QFontMetrics)
+                         QPen, QPixmap, QIcon, QFontMetrics, QCursor, QTextLayout, QTextOption)
 from PyQt5.QtWidgets import QWidget, QApplication
 from guide import percent
 from brand_icon import icon
@@ -148,6 +148,93 @@ def font(size, bold=False, number=False):
     return f
 
 
+def _input_mode(widget, passthrough):
+    hwnd = int(widget.winId())
+    style = user.GetWindowLongW(hwnd, -20) | 0x08080000  # WS_EX_NOACTIVATE + WS_EX_LAYERED
+    user.SetWindowLongW(hwnd, -20, style | 0x20 if passthrough else style & ~0x20)
+
+
+class ConditionTip(QWidget):
+    """独立的穿透层，不改变三张卡的位置，也不接管游戏的鼠标。"""
+    def __init__(self, owner):
+        super().__init__(owner, Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint |
+                         Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput |
+                         Qt.NoDropShadowWindowHint)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_DontShowOnScreen, owner.testAttribute(Qt.WA_DontShowOnScreen))
+        self.content = None
+
+    def display(self, name, condition, anchor):
+        owner = self.parentWidget()
+        panel = owner.geometry()
+        bounds, _, regions = owner._sizing or (owner.screen_obj.availableGeometry(), False, None)
+        regions = regions or [bounds]
+        key = (name, condition, anchor, panel, owner.factor, regions)
+        if self.content == key and self.isVisible():
+            return
+        self.content = key
+        self.title = name
+        self.scale = owner.factor
+        self.body = QTextLayout(condition, font(HUD_SIZE))
+        opt = QTextOption()
+        opt.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+        self.body.setTextOption(opt)
+        width = max(148, QFontMetrics(font(HUD_SIZE, True)).horizontalAdvance(name),
+                    min(268, QFontMetrics(font(HUD_SIZE)).horizontalAdvance(condition)+3))
+        self.body.beginLayout()
+        y = 31
+        while True:
+            line = self.body.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(width)
+            line.setPosition(QPointF(12, y))
+            y += max(22, line.height())
+        self.body.endLayout()
+        w, h = round((width+24)*self.scale), round((y+8)*self.scale)
+        gap = max(2, round(6*self.scale))
+        # 优先贴着浮窗，避开目标栏、死亡回放和指针。边缘或负坐标屏幕也在可见区内。
+        positions = [(anchor.x()-w//2, panel.top()-gap-h),
+                     (panel.right()+gap, anchor.y()-h//2),
+                     (panel.left()-w-gap, anchor.y()-h//2),
+                     (anchor.x()-w//2, panel.bottom()+gap)]
+        options = []
+        for x, y in positions:
+            for area in regions:
+                if w > area.width() or h > area.height():
+                    continue
+                rect = QRect(max(area.left(), min(x,area.right()+1-w)),
+                             max(area.top(), min(y,area.bottom()+1-h)), w, h)
+                if not rect.contains(anchor):
+                    options.append(rect)
+        if not options:
+            self.hide()
+            return
+        rect = min(options, key=lambda r:(r.intersects(panel), (r.center()-anchor).manhattanLength()))
+        self.setGeometry(rect)
+        self.update()
+        if not self.isVisible():
+            self.show()
+            _input_mode(self, True)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
+        p.scale(self.scale, self.scale)
+        w, h = self.width()/self.scale, self.height()/self.scale
+        p.setPen(QPen(QColor(HUD["rim"]), .8))
+        p.setBrush(QColor(3, 19, 31, 247))
+        p.drawRoundedRect(QRectF(.6,.6,w-1.2,h-1.2), 5, 5)
+        p.setFont(font(HUD_SIZE, True))
+        p.setPen(QColor(HUD["gold"]))
+        p.drawText(QRectF(12,6,w-24,22), Qt.AlignVCenter | Qt.AlignLeft, self.title)
+        p.setPen(QColor(HUD["text"]))
+        self.body.draw(p, QPointF())
+        p.end()
+
+
 class Island(QWidget):
     def __init__(self, app):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool |
@@ -166,15 +253,56 @@ class Island(QWidget):
         self.view = {}
         self.select_step = 34
         self._sizing = None
+        self.condition_areas = []
+        self.condition_tip = None
+        # 穿透模式收不到 Qt 鼠标事件。只在含任务的三选一可见时检查光标位置。
+        self.condition_timer = QTimer(self)
+        self.condition_timer.setInterval(60)
+        self.condition_timer.timeout.connect(self.check_condition)
+
+    def check_condition(self):
+        if not self.isVisible():
+            return
+        pos = self.mapFromGlobal(QCursor.pos())
+        point = QPointF(pos.x()/self.factor, pos.y()/self.factor)
+        if self.start is None:
+            for area, name in self.condition_areas:
+                if area.contains(point):
+                    if not self.condition_tip:
+                        self.condition_tip = ConditionTip(self)
+                    center = (area.center()*self.factor).toPoint()
+                    if not self.condition_tip.isVisible() or self.condition_tip.title != name:
+                        self.update()
+                    self.condition_tip.display(name, self.view["conditions"][name], self.mapToGlobal(center))
+                    return
+        if self.condition_tip and self.condition_tip.isVisible():
+            self.condition_tip.hide()
+            self.update()
+
+    def sync_conditions(self):
+        if self.isVisible() and self.view.get("prompt")=="augment" and self.view.get("conditions"):
+            if not self.condition_timer.isActive():
+                self.condition_timer.start()
+        else:
+            self.condition_timer.stop()
+            if self.condition_tip:
+                self.condition_tip.hide()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.sync_conditions()
+
+    def hideEvent(self, event):
+        self.condition_timer.stop()
+        if self.condition_tip:
+            self.condition_tip.hide()
+        super().hideEvent(event)
 
     def lock(self, lock, force=False):
         if lock == self.locked and not force:
             return
         self.locked = lock
-        hwnd = int(self.winId())
-        style = user.GetWindowLongW(hwnd, -20)
-        style = style | 0x08080000  # WS_EX_NOACTIVATE + WS_EX_LAYERED
-        user.SetWindowLongW(hwnd, -20, style | 0x20 if lock else style & ~0x20)
+        _input_mode(self, lock)
 
     def locate(self, screen, reset=False):
         self.screen_obj = screen
@@ -324,8 +452,12 @@ class Island(QWidget):
         return rows
 
     def render_view(self, v):
+        self.condition_areas.clear()
+        if self.condition_tip and self.view.get("conditions") != v.get("conditions"):
+            self.condition_tip.hide()
         self.view = v
         self.fit()
+        self.sync_conditions()
 
     def follow(self, frame):
         """选人优先靠客户端左侧；对局只在实际渲染区域内显示。"""
@@ -647,6 +779,7 @@ class Island(QWidget):
 
     def augments(self):
         v,w = self.view,self.width_dp
+        self.condition_areas.clear()
         top=29
         for i,(name,why,pick,action,win) in enumerate(v["lines"]):
             y, height = top, self.row_heights[i]
@@ -672,7 +805,8 @@ class Island(QWidget):
                 self.p.fillRect(QRectF(6,y+2,w-12,height-4),shade)
                 self.box(6,y+7,2,height-14,1,"gold")
             title_color = "gold" if selected else "text"
-            reason_color = "aqua" if selected or why=="高胜率" else "soft"
+            hovering = self.condition_tip and self.condition_tip.isVisible() and self.condition_tip.title==name
+            reason_color = "aqua" if selected or hovering or why.startswith("高胜率") else "soft"
             reason_end = w-136
             if height>34:
                 self.text(name,13,y+1,reason_end-13,22,title_color,True)
@@ -681,6 +815,14 @@ class Island(QWidget):
                 x=self.reason_x(why)
                 self.text(name,13,y,x-21,height,title_color,True)
                 self.text(why,x,y,reason_end-x,height,reason_color,right=True)
+            if name in v.get("conditions", {}):
+                fm = QFontMetrics(font(HUD_SIZE))
+                width = fm.horizontalAdvance("有前置条件")
+                end = 13+fm.horizontalAdvance(why) if height>34 else reason_end
+                mid = y+35 if height>34 else y+17
+                self.condition_areas.append((QRectF(end-width-3,mid-12,width+6,24),name))
+                self.p.setPen(QPen(self.c[reason_color], 1, Qt.SolidLine if hovering else Qt.DotLine))
+                self.p.drawLine(end-width,mid+10,end,mid+10)
             self.text(pick,w-128,y,54,height,"text",True,True,True)
             self.text(win,w-67,y,54,height,"gold",True,True,True)
         if roll := v.get("reroll"):

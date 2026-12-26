@@ -128,6 +128,9 @@ def make_view(state, rows, guide, prompt):
             if row.get("high_win") and not state.get("manual"):
                 data = row["high_win"]
                 reason = "样本少" if data["n"]<1000 else "高胜率"
+            if row.get("condition"):
+                flag = reason+" · " if reason in ("高胜率","样本少") else ""
+                reason = flag+"有前置条件"
             lines.append((row["name"],reason,percent(data.get("pick")),"aug",percent(data.get("win"))))
         if not lines:
             return {}
@@ -138,6 +141,10 @@ def make_view(state, rows, guide, prompt):
             title = "海克斯  ·  手动对比"
         v = dict(kind="live",prompt=prompt,choice=True,lines=lines,label=title,metric="选取率",
                  win_metric="胜率", aligned=aligned, best=ordered.index(ranked[0]))
+        # 条件按卡名绑定，避免局内排序或同名消歧引起错位。
+        conditions = {r["name"]:r["condition"] for r in ordered if r.get("condition")}
+        if conditions:
+            v["conditions"] = conditions
         variants = guide.get("variants")
         if variants and len(lines)==2 and state.get("ocr") and variants["slot"] in (0,1,2):
             pending = [(row["name"], tag, percent(row.get("pick")),"aug",percent(row.get("win")))

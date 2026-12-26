@@ -48,8 +48,13 @@ def cases():
                       ("理由","现在可合，随后转联动装","","build")],
                component=dict(name="考尔菲德的战锤",cost=1050,reason="成装配件"))
     confirm=dict(quest,quest_pending="终极九头蛇",quest_key="Ctrl+Alt+Shift+F11",dead=True)
+    tasks=dict(cards,lines=[("钢化你心","有前置条件","14.1%","aug","51.2%"),
+                            ("弹跳蜜蜂","高胜率 · 有前置条件","5.2%","aug","70.4%"),
+                            ("终极九头蛇","有前置条件","3.7%","aug","48.9%")],
+               conditions={"钢化你心":"心之钢叠至 300 层","弹跳蜜蜂":"普攻弹跳命中英雄 10 次",
+                           "终极九头蛇":"需持有巨型九头蛇、贪欲九头蛇、亵渎九头蛇"})
     return [select, cards, level, shop, dict(shop,dead=True), stats, quest, confirm,
-            dict(stats,dead=False), dict(level,dead=True), double, pending]
+            dict(stats,dead=False), dict(level,dead=True), double, pending, tasks]
 
 
 def check_targets(view, labels):
