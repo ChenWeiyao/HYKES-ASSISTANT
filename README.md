@@ -27,11 +27,13 @@
 
 首次使用需要联网。
 
-## 更新
+## 更新记录
 
-从 1.0.2 起，在 **设置 → 关于海斗助手** 点击 **检查更新 → 下载更新 → 重启安装**。下载后会自动校验，等你确认才重启助手。自启、快捷键、主题和浮窗设置都会保留。
-
-使用 1.0.0 或 1.0.1 时，请先从托盘退出助手，再把[最新版](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/latest)安装到原目录一次。安装包未做代码签名，可用发布页的 `.sha256` 文件[校验](docs/development.md#校验安装包)。
+| 版本 | 更新内容 |
+| --- | --- |
+| [**1.0.2**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.2)（最新版） | 以后可以直接在助手里更新，原来的设置都会保留。 |
+| [1.0.1](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.1) | 快捷键可以单独修改或关闭，遇到按键冲突时会提醒。 |
+| [1.0.0](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.0) | 首个正式版，支持选人推荐、局内提示和对局复盘。 |
 
 期待各位玩家的使用和反馈。
 
