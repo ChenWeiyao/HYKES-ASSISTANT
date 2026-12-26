@@ -25,8 +25,10 @@
 | 调整浮窗大小、透明度、位置和文字识别 | 设置 → 局内浮窗 |
 | 查看助手版本、检查更新或反馈问题 | 设置 → 关于海斗助手 |
 
-首次使用需要联网。主窗口的补丁号（例如 16.24）用于匹配游戏攻略。文字识别在本机进行，助手不会操作游戏。遮挡和版本变化可能导致漏识别。
+首次使用需要联网。
 
 升级前先右键托盘选择 **退出海斗助手**，再将[最新版](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/latest)安装到原目录。安装包未做代码签名，可用发布页的 `.sha256` 文件校验。
+
+期待各位玩家的使用和反馈。
 
 [设置预览](docs/images/settings.png) · [使用指南](docs/guide.md) · [源码运行与构建](docs/development.md) · [反馈问题](https://github.com/ChenWeiyao/HYKES-ASSISTANT/issues) · [GPLv3](LICENSE) · [第三方声明](THIRD_PARTY.md)
