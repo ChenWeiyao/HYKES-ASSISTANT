@@ -9,8 +9,11 @@ from qa.hud4k_qa import (QApplication, QColor, QImage, FRAME, ROOT, load_data, o
 from guide import analyze, compatible, version
 from hud_view import make_view
 from prompts import PromptGate
-from reroll import OfferTracker, WATCH
+from reroll import OfferTracker
 from stats import read, CACHE, LABELS
+
+# 仅用于与历史截图对照。全英雄覆盖见 reroll_coverage.py。
+EXAMPLES = (157,777,11,114,13,246)
 
 
 def check(fetch=False):
@@ -23,7 +26,7 @@ def check(fetch=False):
     if fetch:
         from sources_world import AramKit
         adapter = AramKit()
-        data = {str(i):adapter.detail(i, heroes[i]["slug"]) for i in WATCH}
+        data = {str(i):adapter.detail(i, heroes[i]["slug"]) for i in EXAMPLES}
         data_path.parent.mkdir(exist_ok=True)
         data_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf8")
     else:
@@ -40,32 +43,37 @@ def check(fetch=False):
 
     base = dict(phase="InProgress", mayhem=True, live=True, time=12, level=3,
                 items=[], skills=dict(Q=1,W=1,E=1,R=0))
-    for cid, aid in WATCH.items():
+    for cid in EXAMPLES:
         record = data.get(str(cid)) or read(CACHE/f"aramkit-{cid}.json")
         assert record and version(record)==patch, "缺少同版明细，先运行 --fetch"
         options = [r["name"] for r in record["augments"]
-                   if r["tier"]=="棱彩" and r["id"]!=aid and r["win"] is not None
+                   if r["tier"]=="棱彩" and r["win"] is not None
                    and r["win"] < heroes[cid]["records"]["aramkit"]["win"]
                    and 1 in r.get("available_stages",[]) and "1" in r.get("stages",{})]
         tr, gate = OfferTracker(), PromptGate()
-        for i, offered in enumerate([options[:3], options[1:4]]):
-            state = dict(base, champion=cid, choices=offered, ocr=True)
+        for i in range(4):
+            offered = options[3:3+i] + options[i:3]
+            state = dict(base, champion=cid, choices=offered, ocr=True,
+                         reroll_slots=tuple(j>=i for j in range(3)))
             state["unrolled"] = tr.observe(state, 1+i)
             g = analyze(state, heroes, {"aramkit":record}, catalog, items, meta)
             v = make_view(state, [], g, gate.update(state, g, 1+i))
             assert v["aligned"] and len(v["lines"])==3
-            if i:
+            if i==3:
                 assert "reroll" not in v
-                if cid==157:
+                continue
+            r = v.get("reroll")
+            if r:
+                assert r["win"]>=60 and r["remaining"]==3-i and r["name"] not in offered
+            if i:
+                if cid==157 and i==1:
                     render(v, "after-reroll")
                 continue
-            r = v["reroll"]
-            assert r["name"] == next(a["name"] for a in record["augments"] if a["id"]==aid)
             if cid in (13,157):
                 render(v, "reroll-"+heroes[cid]["slug"].lower())
             report["examples"].append(dict(hero=heroes[cid]["name"], source=record["url"],
                 baseline=heroes[cid]["records"]["aramkit"]["win"], offered=offered,
-                **{k:round(val,3) if type(val)==float else val for k,val in r.items()}))
+                **{k:round(val,3) if type(val)==float else val for k,val in (r or {}).items()}))
     details = compatible({s:read(CACHE/f"{s}-145.json",{}) for s in LABELS},patch)
     state = dict(base, champion=145, items=[1036], shop_open=True, gold=675, playstyle="on_hit")
     g = analyze(state, heroes, details, catalog, items, meta)

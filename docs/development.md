@@ -24,6 +24,8 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -X utf8 qa/ocr_resolution.py
 ```
 
+本地已缓存同版词典、榜单和全英雄 ARAMKit 详情时，可运行 `python qa/reroll_coverage.py` 验证普通刷新。使用 `python qa/hud_resolution.py` 检查固定深色浮窗和多屏布局。
+
 中文 OCR 需要 Windows 简体中文识别组件及系统 .NET Framework。热键测试只在运行时短暂注册三组空闲组合键，不向其他窗口发送输入。更多说明见[屏幕与识别测试](screens.md)和[桌面交互测试](ui-review.md)。不要提交个人配置、客户端凭据、日志或带玩家信息的截图。
 
 ## 构建 Windows 安装包
@@ -51,7 +53,7 @@ $python = Join-Path $envDir "Scripts\python.exe"
 将安装包和同名的 `.sha256` 文件下载到同一目录，在该目录打开 PowerShell。以下命令返回 `True` 表示文件与发布页提供的校验值一致。
 
 ```powershell
-$file = "Haido-Setup-1.0.2.exe"
+$file = "Haido-Setup-1.0.3.exe"
 (Get-FileHash $file -Algorithm SHA256).Hash -eq ((Get-Content "$file.sha256" -Raw) -split '\s+')[0]
 ```
 

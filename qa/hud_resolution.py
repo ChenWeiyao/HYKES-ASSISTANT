@@ -25,7 +25,7 @@ def cases():
     cards=dict(prompt="augment",label="海克斯",lines=[
         (name,"物理输出","11.7%","aug","53.7%") for name in
         ("鼓声暴起 低音轰鸣","属性叠属性叠属性！","升级：兹若特传送门")],
-        reroll=dict(name="秘术冲拳",win=63.4,single=3.2,three=9.6))
+        reroll=dict(name="属性叠属性叠属性！",win=63.4,pick=17.7,remaining=6,chance=40.0))
     shop=dict(prompt="shop",label="2,010 金币",metric="整套胜率",first_items=["无尽之刃","狂妄"],
               lines=[("成装","无尽之刃 → 多米尼克领主的致意 → 卢安娜的飓风","52.1%","build"),
                      ("备选","狂妄 → 鳄鱼的长名字装备测试测试","51.2%","build")],
@@ -40,13 +40,59 @@ def cases():
                component=dict(name="考尔菲德的战锤",cost=1050,reason="成装配件"))
     confirm=dict(quest,quest_pending="终极九头蛇",quest_key="Ctrl+Alt+Shift+F11",dead=True)
     return [select, cards, level, shop, dict(shop,dead=True), stats, quest, confirm,
+            dict(stats,dead=False), dict(level,dead=True), dict(cards,dead=True),
             dict(cards,quest_pending="升级：无尽之刃",quest_key="Ctrl+Alt+Y")]
+
+
+def check_safe(frame, rect, view):
+    """HUD coordinates are relative to the full client, even when it spans displays."""
+    if view["prompt"] == "select":
+        return
+    h = frame.height()
+    dead = view.get("dead")
+    zones = [QRect(0, 0, round((.53 if dead else .32)*h), round(.16*h)),
+             QRect(frame.width()//2-round(.105*h), 0, 2*round(.105*h), round(.08*h))]
+    if dead:
+        zones.append(QRect(0, 0, round(.225*h), round(.315*h)))
+    for zone in zones:
+        blocked = zone.translated(frame.topLeft()).intersected(frame)
+        assert not rect.intersects(blocked), (view["prompt"], dead, frame, rect, blocked)
+
+
+def check_dark_hud(widget, views):
+    """切换桌面主题后逐像素比较实际浮窗，另验底板仍为用户指定透明度的深色。"""
+    demos = {}
+    for v in views:
+        demos.setdefault(v["prompt"], dict(v, demo=True, label="体验 · "+v.get("label","技能加点")))
+    result = dict(prompt="history", label="体验 · 终局复盘", demo=True,
+                  lines=[("战绩","8 / 3 / 5","等级 18","board")])
+    cases = [*views, *demos.values(), result, dict(result,prompt="result"),
+             dict(prompt="demo", demo=True, note="正在载入体验资料…")]
+    for opacity in (65,85):
+        with patch.dict(widget.app.settings, opacity=opacity):
+            for i, view in enumerate(cases):
+                images = []
+                for theme in ("dark","light"):
+                    with patch.object(widget.app, "theme", theme):
+                        widget.render_view(view)
+                        image = QImage(widget.size(), QImage.Format_ARGB32_Premultiplied)
+                        image.fill(Qt.transparent)
+                        widget.render(image)
+                        assert widget.isHidden() and widget.app.theme == theme
+                        # 取标题左侧内边距，避开描边、高光和文字。
+                        bg = image.pixelColor(round(5*widget.factor), round(12*widget.factor))
+                        assert bg.lightness() < 64 and abs(bg.alpha()-255*opacity/100) <= 1, (
+                            i,view["prompt"],theme,bg.getRgb())
+                        images.append(image)
+                assert images[0] == images[1], (i,view["prompt"],opacity)
+    print(f"{len(cases)} 个浮窗场景、两档透明度，切换桌面主题后深色画面逐像素一致。")
 
 
 def run():
     app=QApplication(["hud-resolution"])
     widget=offscreen_island()
     views=cases()
+    check_dark_hud(widget,views)
     text=widget.text
     labels=[]
     errors=[]
@@ -68,7 +114,7 @@ def run():
         for w,h in sizes:
             for x,y in ((0,0),(-w,137)):
                 area=QRect(x,y,w,h)
-                for dpi in (96,144,192,288):
+                for dpi in (96,120,144,192,288):
                     display=screen(area,dpi)
                     screens.return_value=[display]
                     for zoom in (90,100,115,130):
@@ -76,20 +122,18 @@ def run():
                         widget.locate(display)
                         for view in views:
                             widget.render_view(view)
-                            widget.follow(area)
+                            assert widget.follow(area), (area,view["prompt"],view.get("dead"))
                             rect=widget.geometry()
                             desc=(w,h,x,y,dpi,zoom,view["prompt"],rect.getRect())
                             assert widget.isHidden() and area.contains(rect),desc
-                            if view.get("dead"):
-                                for zone in (QRect(0,0,round(.223*h),round(.315*h)),
-                                             QRect(0,0,round(.511*h),round(.103*h)),
-                                             QRect(w//2-round(.1*h),0,round(.2*h),round(.07*h))):
-                                    assert not rect.intersects(zone.translated(x,y)),desc
-                            elif view["prompt"]=="level":
-                                assert rect.top()>=y+round(h*.103),desc
+                            check_safe(area,rect,view)
+                            if not view.get("dead") and view["prompt"] in ("level","augment"):
+                                assert rect.top()>=y+round(h*.16),desc
                             if (w,h,dpi,zoom)==(3840,2160,144,100):
                                 assert widget.factor==1.5,desc
-                                if not view.get("dead"):
+                                if view.get("dead") or view["prompt"] in ("shop","stats"):
+                                    assert rect.top()==y+21 and rect.left()>=x+round(h*(.53 if view.get("dead") else .32)),desc
+                                else:
                                     assert rect.left()==x+21,desc
                             labels.clear()
                             image=QImage(widget.size(),QImage.Format_ARGB32_Premultiplied)
@@ -108,13 +152,43 @@ def run():
                        QRect(-1530,200,800,600),QRect(-1010,247,780,461)):
             for view in views:
                 widget.render_view(view)
-                widget.follow(client)
+                assert widget.follow(client)
                 bounds=left.availableGeometry() if view["prompt"]=="select" else client.intersected(left.geometry())
                 assert widget.screen_obj==left and bounds.contains(widget.geometry())
+                check_safe(client,widget.geometry(),view)
                 samples+=1
-        widget.app.settings["position"]=dict(screen="left",x=60,y=35)
-        widget.follow(left.geometry())
-        assert widget.x()==-1920+48+60 and widget.y()==35
+
+        # The client has room on one side for the champion list. Keep it outside.
+        widget.render_view(views[0])
+        for client,side in ((QRect(-1350,100,1300,720),"left"),(QRect(-1850,100,1300,720),"right")):
+            assert widget.follow(client)
+            rect=widget.geometry()
+            assert left.availableGeometry().contains(rect)
+            assert (rect.right()<client.left() if side=="left" else rect.left()>client.right())
+            samples+=1
+
+        # A conflict is temporary. A safe offset, relative to the taskbar, must survive.
+        for dx,dy in ((60,35),(60,210),(60,440),(820,21),(1290,35)):
+            saved=dict(screen="left",x=dx,y=dy)
+            widget.app.settings["position"]=saved.copy()
+            for view in views:
+                widget.render_view(view)
+                assert widget.follow(left.geometry())
+                rect=widget.geometry()
+                assert left.geometry().contains(rect)
+                check_safe(left.geometry(),rect,view)
+                if view["prompt"]=="select" or dy==440 or dx==1290 or (dy==210 and not view.get("dead")):
+                    assert (rect.x(),rect.y())==(-1920+48+dx,dy), (view["prompt"],rect,saved)
+                assert widget.app.settings["position"]==saved
+                samples+=1
+        # A clipped 4K client can expose only the protected HUD, even at 340×190.
+        blocked=QRect(2220,1250,3840,2160)
+        for view in views[1:]:
+            widget.render_view(view)
+            assert widget.follow(blocked) is False, (view["prompt"],widget.geometry())
+            assert widget.follow(right.geometry())
+            check_safe(right.geometry(),widget.geometry(),view)
+            samples+=2
         print(f"{len(sizes)} 种尺寸，{samples} 次布局检查通过。全程离屏，使用模拟数据。")
 
 

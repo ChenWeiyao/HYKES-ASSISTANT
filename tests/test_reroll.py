@@ -3,17 +3,85 @@ import unittest
 from audit import _overlay
 from guide import analyze, aug_key
 from hud_view import make_view
-from reroll import WATCH, OfferTracker, estimate_reroll
+from reroll import EXTRA, OfferTracker, estimate_reroll
 from sources_world import _augment_rows
 from stats import needs_augment_refresh
 
 
 def state(letters="甲乙丙", **extras):
     return dict(dict(phase="InProgress", live=True, champion=157, mayhem=True, ocr=True,
-                     level=3, time=12, choices=list(letters), items=[]), **extras)
+                     level=3, time=12, choices=list(letters), items=[], reroll_slots=(True,)*3), **extras)
 
 
 class OfferTests(unittest.TestCase):
+    def test_cursor_hold_is_short_and_never_crosses_a_title_change(self):
+        tr = OfferTracker()
+        hovering = (True,None,True)
+        self.assertIsNone(tr.observe(state(reroll_slots=hovering),0))
+        self.assertEqual(tr.observe(state(),.25)["remaining"],3)
+        self.assertEqual(tr.observe(state(reroll_slots=hovering),.75)["remaining"],3)
+        self.assertIsNone(tr.observe(state(reroll_slots=hovering),1))
+        self.assertEqual(tr.observe(state(),1.1)["remaining"],3)
+        self.assertIsNone(tr.observe(state(reroll_slots=(None,False,True)),1.2))
+        self.assertIsNone(tr.observe(state("甲丁丙",reroll_slots=hovering),1.3))
+        self.assertEqual(tr.observe(state("甲丁丙",reroll_slots=(True,False,True)),1.4)["remaining"],2)
+
+    def test_reads_mid_round_buttons_then_updates_only_used_slots(self):
+        tr = OfferTracker()
+        def tick(names, buttons):
+            return tr.observe(state(names,reroll_slots=buttons), 2)
+        self.assertIsNone(tick("甲乙丙", (None,True,True)))
+        self.assertIsNone(tick("甲乙丙", None))
+        self.assertEqual(tick("甲乙丙", (True,False,True))["remaining"],2)
+        self.assertIsNone(tick("丁乙丙", (True,False,True)))  # 动画中，新标题与旧按钮冲突
+        current = tick("丁乙丙", (False,False,True))
+        self.assertEqual(current["remaining"],1)
+        self.assertEqual(tick("丁乙丙", (False,False,True)),current)
+        self.assertIsNone(tick("丁乙戊", (False,False,False)))
+        self.assertEqual(tr.observe(state("己庚辛", level=7), 3)["remaining"],3)
+        self.assertEqual(tr.observe(state("壬癸子", new_offer=True, level=7), 4)["remaining"],3)
+
+    def test_bonus_is_for_next_selection_only(self):
+        tr = OfferTracker()
+        tr.observe(state([EXTRA,"甲","乙"]), 1)
+        tr.observe(state("",augments=[EXTRA]), 2)
+        def tick(names, now, **kwargs):
+            return tr.observe(state(names,level=7,augments=[EXTRA],**kwargs), now)
+        self.assertEqual(tick("丙丁戊",3)["remaining"],6)
+        self.assertEqual(tick("己丁戊",4)["remaining"],5)
+        self.assertEqual(tick("庚丁戊",5,reroll_slots=(False,True,True))["remaining"],4)
+        self.assertEqual(tick("辛壬癸",8,new_offer=True)["remaining"],3)
+        self.assertEqual(tick("辛壬癸",9,reroll_slots=(2,0,1))["remaining"],3)
+        tr.reset()
+        self.assertEqual(tick("辛壬癸",10)["remaining"],3)
+
+    def test_headliner_followed_immediately_by_an_extra_offer(self):
+        tr = OfferTracker()
+        self.assertEqual(tr.observe(state(), 0)["remaining"],3)
+        self.assertEqual(tr.observe(state("甲丁戊",reroll_slots=(True,False,False)),.4)["remaining"],1)
+        extra = tr.observe(state("己庚辛"),.7)
+        self.assertEqual(extra["remaining"],3)
+        self.assertIsNone(extra["stage"])
+        self.assertEqual(set(extra["seen"]),set("甲乙丙丁戊己庚辛"))
+
+    def test_back_to_back_selection_without_spending_any_reroll(self):
+        tr = OfferTracker()
+        tr.observe(state(),0)
+        self.assertIsNone(tr.observe(state("己庚辛"),.2))
+        self.assertIsNone(tr.observe(state("己庚辛"),.3))
+        self.assertEqual(tr.observe(state("己庚辛"),.6)["remaining"],3)
+        self.assertIsNone(tr.stage)
+        self.assertEqual(tr.observe(state("壬癸子",augments=["己"]),.8)["remaining"],3)
+
+    def test_stale_cards_ambiguous_buttons_and_new_match(self):
+        tr = OfferTracker()
+        for buttons in ((True,True),("1",True,False),(-1,0,1),(3,0,0)):
+            self.assertIsNone(tr.observe(state(reroll_slots=buttons), 0))
+        tr.observe(state(gameId="first"),1)
+        self.assertEqual(set(tr.observe(state("丁戊己",gameId="second"),2)["seen"]),set("丁戊己"))
+        self.assertIsNone(tr.observe(state("丁戊己",golden_reroll=True), 3))
+        self.assertIsNone(tr.observe(state("丁戊己"),4))
+
     def test_refresh_after_missed_slot_stays_off_through_blanks(self):
         tr = OfferTracker()
         self.assertIsNone(tr.observe(state("甲丙", choice_slots=("甲", "", "丙")), 0))
@@ -72,6 +140,19 @@ class EstimateTests(unittest.TestCase):
     def result(self):
         return estimate_reroll(self.s, self.hero, self.details, {}, aug_key)
 
+    def test_raw_win_threshold_is_inclusive_and_only_applies_to_the_hint(self):
+        for win, allowed in ((59.99, False), (60.0, True), (60.01, True)):
+            with self.subTest(win=win):
+                self.target.update(win=win)
+                self.target["stages"]["1"].update(win=72, pick=23)
+                guide = analyze(self.s, {157:self.hero}, self.details, {}, {})
+                v = make_view(self.s, [], guide, "augment")
+                self.assertEqual(len(v["lines"]), 3)
+                self.assertEqual("reroll" in v, allowed)
+                if allowed:
+                    self.assertEqual(v["reroll"]["win"], win)
+                    self.assertEqual(v["reroll"]["pool"], 20)
+
     def test_observed_pool_filters_stage_seen_held_and_rarity(self):
         self.s.update(augments=["牌1"])
         self.s["unrolled"]["seen"] += ("牌2",)
@@ -80,34 +161,33 @@ class EstimateTests(unittest.TestCase):
         self.rows[8].update(stages={"1":{"n":0}})
         r = self.result()
         self.assertEqual(r["pool"], 15)
-        self.assertAlmostEqual(r["single"], 100/15)
-        self.assertAlmostEqual(r["three"], 20)
+        self.assertEqual(r["remaining"], 3)
+        self.assertAlmostEqual(r["chance"], 20)
         self.assertEqual(r["delta"], 11)
         self.target["pick"] = 0.01
-        self.assertEqual(self.result(), r)
+        self.assertIsNone(self.result())
+        self.target["pick"] = 76.5
         self.rows[9].update(available_stages=[])
         self.assertIsNone(self.result())
 
-    def test_watched_pairs_and_hud_audit_with_no_ocr_text(self):
-        self.rows[4].update(win=75)
-        self.assertEqual(WATCH, {157:1058,777:1058,11:1058,114:1058,13:2123,246:2123})
-        for cid, aid in WATCH.items():
+    def test_same_rules_for_every_champion_and_hud_audit_with_no_ocr_text(self):
+        for cid in (157,777,11,114,13,246,901,22,17,99,9999):
             self.s["champion"] = cid
-            self.target.update(id=aid, name="秘术冲拳" if aid==1058 else "超负荷", win=52)
             guide = analyze(self.s, {cid:self.hero}, self.details, {}, {})
             v = make_view(self.s, [], guide, "augment")
             self.assertEqual(len(v["lines"]), 3)
             self.assertEqual(v["reroll"]["name"], self.target["name"])
-            self.assertEqual(v["reroll"]["single"], 5)
+            self.assertEqual(v["reroll"]["chance"], 15)
+            self.assertEqual(v["reroll"]["pick"], 76.5)
             log, _ = _overlay(dict(v,visible=True), self.s["choices"])
             self.assertTrue(log["reroll"])
             self.assertNotIn(self.target["name"], str(log))
             self.assertNotIn("reroll", make_view(self.s, [], guide, "shop"))
             self.assertNotIn("reroll", make_view(dict(self.s, manual=True), [], guide, "augment"))
 
-    def test_non_watched_strong_pair_and_sample_threshold(self):
+    def test_strong_pair_and_sample_threshold(self):
         self.s["champion"] = 901
-        self.target["win"] = 56
+        self.target["win"] = 53
         self.assertIsNone(self.result())
         self.target.update(win=72, n=999)
         self.assertIsNone(self.result())
@@ -116,16 +196,46 @@ class EstimateTests(unittest.TestCase):
         self.rows[0].update(win=73)
         self.assertIsNone(self.result())
 
-    def test_pick_can_change_unwatched_target_but_never_draw_odds(self):
+    def test_pick_can_change_target_but_never_draw_odds(self):
         self.s["champion"] = 901
-        self.rows[4].update(win=62.1, pick=.1)
+        self.rows[4].update(win=62.1, pick=1.)
         before = self.result()
         self.assertEqual(before["name"], self.target["name"])
         self.rows[4]["pick"] = 80
         after = self.result()
         self.assertEqual(after["name"], self.rows[4]["name"])
-        for key in ("pool", "single", "three"):
+        for key in ("pool", "remaining", "chance"):
             self.assertEqual(after[key], before[key])
+
+    def test_declining_opportunities_and_hit(self):
+        tr = OfferTracker()
+        for i, names in enumerate((["甲","乙","丙"],["牌2","乙","丙"],["牌2","牌3","丙"])):
+            self.s.update(choices=names,reroll_slots=tuple(j>=i for j in range(3)))
+            self.s["unrolled"] = tr.observe(self.s, i)
+            r = self.result()
+            self.assertEqual(r["remaining"], 3-i)
+            self.assertEqual(r["pool"], 20-i)
+            self.assertAlmostEqual(r["chance"],100*(3-i)/(20-i))
+        self.s.update(choices=["牌2","牌3","秘术冲拳"],reroll_slots=(False,)*3)
+        self.s["unrolled"] = tr.observe(self.s,3)
+        self.assertIsNone(self.result())
+
+    def test_stage_data_changes_the_target_and_prevents_bad_stage_advice(self):
+        self.rows[4].update(win=62,pick=68)
+        self.rows[4]["stages"]["1"].update(win=67,pick=19)
+        self.target["stages"]["1"].update(win=53,pick=1)
+        self.assertEqual(self.result()["name"],self.rows[4]["name"])
+        for row in (self.rows[4],self.target):
+            row["stages"]["1"].update(win=50)
+        self.assertIsNone(self.result())
+
+    def test_good_offer_and_locked_style_can_suppress_the_hint(self):
+        self.rows[0].update(win=61.9,pick=76.4)
+        self.assertIsNone(self.result())
+        self.rows[0].update(win=50,pick=.5)
+        self.target.update(name="尤里卡")
+        self.s.update(style_key="ad",augment_relevance=.5)
+        self.assertIsNone(self.result())
 
     def test_missing_or_incompatible_evidence(self):
         for change in (dict(choices=["甲","乙","秘术冲拳"]),dict(augments=["秘术冲拳"]),

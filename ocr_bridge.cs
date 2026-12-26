@@ -83,6 +83,18 @@ static class OcrBridge
             for (int col = 1; col < 4; col++)
             for (int row = 1; row < 4; row++)
                 if (WindowFromPoint(new System.Drawing.Point(x+w*col/4, y+h*row/4)) != window) return "-";
+        // 复读时一次取到卡名和下方刷新键。新增区域被挡时仍按原来的卡名带识别。
+        int basis = LayoutHeight(r.Right, r.Bottom);
+        int top = (r.Bottom - basis) / 2 - band.Y;
+        int square = Math.Min(r.Right, r.Bottom);
+        if (area == "scan-review" && basis >= 540)
+        {
+            int extended = top + (basis-square)/2 + square * 74 / 100;
+            bool clear = ButtonsVisible(window, x+w/2, y+top, basis) &&
+                         (basis == square || ButtonsVisible(window, x+w/2, y+top+(basis-square)/2, square));
+            if (clear && WindowFromPoint(new System.Drawing.Point(x, y+extended-1)) == window &&
+                WindowFromPoint(new System.Drawing.Point(x+w-1, y+extended-1)) == window) h = extended;
+        }
         using (var region = new Bitmap(w, h, PixelFormat.Format32bppRgb))
         {
             using (var graphics = Graphics.FromImage(region))
@@ -91,11 +103,99 @@ static class OcrBridge
                 graphics.CopyFromScreen(x, y, 0, 0, region.Size, CopyPixelOperation.SourceCopy);
             }
             if (window != GetForegroundWindow()) return "-";
+            if (h > band.Height)
+            {
+                string reviewed = ReviewScreen(region, new Rectangle(0, 0, w, band.Height), basis, top, square, window);
+                return window == GetForegroundWindow() ? reviewed : "-";
+            }
             string result = fast ? FastShop(region, new Rectangle(0,0,w,h), LayoutHeight(r.Right, r.Bottom))
                                  : Recognize(region, cards);
             if (area == "scan-review" && window == GetForegroundWindow())
                 result = ReviewCard(region, result);
             return window == GetForegroundWindow() ? result : "-";
+        }
+    }
+
+    static bool ButtonsVisible(IntPtr window, int center, int top, int basis)
+    {
+        for (int slot = -1; slot <= 1; slot++)
+        for (int edge = -1; edge <= 1; edge++)
+            if (WindowFromPoint(new System.Drawing.Point(center + basis*(369*slot+6+24*edge)/1080,
+                    top + basis*766/1080)) != window) return false;
+        return true;
+    }
+
+    // 以 1080p 坐标稀疏读底色，再校验居中的圆形箭头。只传三位可用状态，
+    // 不把按钮传给文字 OCR。无法确认的图案和底色返回未知，不能推断升阶或双刷。
+    static char RerollButton(Bitmap image, int basis, int top, int slot)
+    {
+        if (basis < 540) return '?';
+        double scale = basis / 1080d;
+        int center = image.Width/2, dx = 6 + 369*slot;
+        int brown = 0, gray = 0;
+        for (int y = -10; y <= 10; y += 5)
+        for (int x = -25; x <= 25; x += 5)
+        {
+            if (Math.Abs(x) < 15) continue;
+            Color p = image.GetPixel(center + (int)Math.Floor((dx+x)*scale+.5), top + (int)Math.Floor((766+y)*scale+.5));
+            if (p.R >= 43 && p.R <= 95 && p.R-p.G >= 7 && p.G-p.B >= 7 && p.R-p.B >= 22) brown++;
+            if (p.R >= 19 && p.R <= 42 && p.G >= 26 && p.G <= 46 && p.B >= 27 && p.B <= 49 && p.B+1 >= p.R) gray++;
+        }
+        if (Math.Max(brown, gray) < 26) return '?';
+        bool ready = brown > gray;
+        int left=14, right=-14, upper=12, lower=-12, count=0;
+        var shape = new bool[27,23];
+        for (int y=-11; y<=11; y++)
+        for (int x=-13; x<=13; x++)
+        {
+            Color p = image.GetPixel(center + (int)Math.Floor((dx+x)*scale+.5), top + (int)Math.Floor((766+y)*scale+.5));
+            if (p.R < (ready ? 120 : 59) || p.G < (ready ? 95 : 55)) continue;
+            shape[x+13,y+11] = true;
+            left = Math.Min(left,x); right = Math.Max(right,x);
+            upper = Math.Min(upper,y); lower = Math.Max(lower,y);
+            count++;
+        }
+        int cx = (int)Math.Round((left+right)/2d), cy = (int)Math.Round((upper+lower)/2d);
+        if (count < 35 || count > 125 || Math.Abs(cx) > 5 || Math.Abs(cy) > 5 ||
+            right-left < 9 || right-left > 15 || lower-upper < 9 || lower-upper > 15) return '?';
+        // 箭头左弧和右上角有笔画，中央留空，右下角开口。
+        int hollow=0, arc=0, head=0, gap=0;
+        for (int y=upper; y<=lower; y++)
+        for (int x=left; x<=right; x++)
+        {
+            if (!shape[x+13,y+11]) continue;
+            if (Math.Abs(x-cx) <= 2 && Math.Abs(y-cy) <= 2) hollow++;
+            if (x <= cx-3 && Math.Abs(y-cy) <= 2) arc++;
+            if (x > cx+3 && y < cy) head++;
+            if (x > cx+3 && y >= cy) gap++;
+        }
+        if (hollow > 7 || arc < 4 || head < 4 || gap > 8 || head <= gap) return '?';
+        return ready ? '1' : '0';
+    }
+
+    static string ButtonCodes(Bitmap image, int basis, int top)
+    {
+        return new string(new char[] {RerollButton(image, basis, top, -1),
+            RerollButton(image, basis, top, 0), RerollButton(image, basis, top, 1)});
+    }
+
+    static string ReviewScreen(Bitmap image, Rectangle band, int basis, int top, int square, IntPtr window)
+    {
+        using (var strip = image.Clone(band, PixelFormat.Format32bppRgb))
+        {
+            string first = Recognize(strip, true);
+            if (window != IntPtr.Zero && window != GetForegroundWindow()) return "-";
+            if (first.Length == 0 || first.StartsWith("!") || first.Contains("\u0001")) return first;
+            string retry = ReviewCard(strip, first);
+            // 只在同帧复读的第二条响应末尾追加状态，保留原始首读、碎片及测试接口。
+            string buttons = ButtonCodes(image, basis, top);
+            // 竖屏录像可能仅保留了居中方形游戏画面。备选比例要求三个图标均验证通过。
+            if (buttons == "???" && square > basis)
+            {
+                string alt = ButtonCodes(image, square, top+(basis-square)/2);
+                if (!alt.Contains("?")) buttons = alt;
+            }
+            return buttons == "???" ? retry : retry + "\u0006" + buttons;
         }
     }
 
@@ -387,9 +487,10 @@ static class OcrBridge
                             string area = args[0].Substring("--fixture-screen-".Length);
                             bool cards = area == "review";
                             Rectangle band = Band(w, h, cards ? "scan-review" : area);
-                            using (var strip = bitmap.Clone(band, PixelFormat.Format32bppRgb))
-                                Console.WriteLine(cards ? ReviewCard(strip, Recognize(strip, true))
-                                                        : Recognize(strip, false));
+                            int basis = LayoutHeight(w, h);
+                            if (cards) Console.WriteLine(ReviewScreen(bitmap, band, basis, (h-basis)/2, Math.Min(w,h), IntPtr.Zero));
+                            else using (var strip = bitmap.Clone(band, PixelFormat.Format32bppRgb))
+                                Console.WriteLine(Recognize(strip, false));
                         }
                         else Console.WriteLine(reviewFixture ? ReviewCard(bitmap, Recognize(bitmap, true))
                                                             : Recognize(bitmap, args[0] == "--fixture"));

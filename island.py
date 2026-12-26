@@ -20,14 +20,10 @@ THEMES = {
                   accent="#0058c5", alt="#6148c4", info="#e8edf7", badge="#dcf0ff", ok="#007862",
                   line="#dce3f0", warn="#995203", panel="#ffffff", button="#e5ebf6", select="#d9ecff")
 }
-HUD = {
-    "dark": dict(base="#03131f",rim="#bc9e60",text="#fff5df",soft="#ded7c9",
-                 gold="#ffdb87",aqua="#91ebde",key="#d2081e29",shadow="#bd00060c",
-                 hover="#3a4e8089",line="#638c826e"),
-    "light":dict(base="#fff6df",rim="#896b3e",text="#0a1921",soft="#192b35",
-                 gold="#583909",aqua="#004749",key="#d9ffefcc",shadow="#89ffffff",
-                 hover="#27748286",line="#65857552")
-}
+# 选人、对局和功能体验的浮窗共用深色配色，独立于桌面主题。
+HUD = dict(base="#03131f",rim="#bc9e60",text="#fff5df",soft="#ded7c9",
+           gold="#ffdb87",aqua="#91ebde",key="#d2081e29",shadow="#bd00060c",
+           hover="#3a4e8089",line="#638c826e")
 user = ct.windll.user32
 user.GetForegroundWindow.restype = wt.HWND
 user.GetWindowLongW.argtypes = [wt.HWND, ct.c_int]
@@ -46,6 +42,37 @@ def _screen_for(frame, fallback=None):
     if fallback and fallback not in screens and QApplication.platformName()=="offscreen":
         screens.append(fallback)
     return max(screens, key=lambda s:(area(s),s==center), default=fallback)
+
+
+def game_regions(frame, visible, dead, shop):
+    """按游戏客户区计算原生 HUD 占位，再裁到当前屏幕。窗口偏移时保留原点。"""
+    h, w = frame.height(), frame.width()
+    left, top = frame.left(), frame.top()
+    # 左上目标面板包括装备和两排状态图标。阵亡时面板右移，左侧多出回放。
+    target_w = round(h * (.53 if dead else .32))
+    target_h = round(h * .16)
+    recap_w = round(h * .225) if dead else 0
+    recap_h = round(h * .315) if dead else 0
+    center = w // 2 - round(h * .105)
+    controls = QRect(left + center, top, 2 * round(h * .105), round(h * .08))
+    blocked = [QRect(left, top, target_w, target_h), controls]
+    if dead:
+        blocked.append(QRect(left, top, recap_w, recap_h))
+
+    # 在目标栏下方保持左对齐。商店或回放打开时优先沿顶边，以免挡住物品栏。
+    def region(x, y, right=w):
+        if x >= right or y >= h:
+            return QRect()
+        return QRect(left+x, top+y, right-x, h-y).intersected(visible)
+
+    below = region(recap_w, target_h)
+    beside = region(target_w, 0, center)
+    choices = [beside, below] if dead or shop else [below, beside]
+    if dead:
+        choices.append(region(0, recap_h))
+    # 跨屏时可能只剩游戏右侧的一小块可见。
+    choices.append(region(max(target_w, w-center), 0))
+    return blocked, [area for area in choices if not area.isEmpty()]
 
 
 def foreground_bounds(selecting=False):
@@ -197,8 +224,8 @@ class Island(QWidget):
         elif kind in ("history","result"):
             self.height_dp = 36+30*len(v["lines"])+(24 if v.get("footer") else 0)
         if self.screen_obj:
-            b,playing = self._sizing or (self.screen_obj.availableGeometry(),False)
-            self._resize_to(b,playing)
+            b,playing,regions = self._sizing or (self.screen_obj.availableGeometry(),False,None)
+            self._resize_to(b,playing,regions)
             self.move(max(b.left(),min(self.x(), b.right()-self.width()+1)),
                       max(b.top(),min(self.y(), b.bottom()-self.height()+1)))
         else:
@@ -216,12 +243,12 @@ class Island(QWidget):
         margin=max(1,min(round(14*factor),w//40,h//40))
         return factor,margin
 
-    def _resize_to(self, area, playing=False):
+    def _resize_to(self, area, playing=False, regions=None):
         """先保留可读字号与用户缩放，再按可见区域限制实际像素尺寸。"""
         w,h=area.width(),area.height()
         if w<=0 or h<=0:
             return 0
-        self._sizing=(area,playing)
+        self._sizing=(area,playing,regions)
         factor,margin=self._preferred(area,playing)
         inner_w=max(1,w-2*margin)
         inner_h=max(1,h-2*margin)
@@ -233,14 +260,11 @@ class Island(QWidget):
             fixed=36+2*int(spells)
             self.select_step=max(25,min(34,int((inner_h/factor-fixed)/max(1,count))))
             self.height_dp=fixed+self.select_step*count
-        if playing and self.view.get("dead"):
-            # 回放右侧或下方择空间大的一块。竖屏不让右侧钳位把浮窗推回回放上。
-            beside=min((inner_w-round(h*.225))/self.width_dp,
-                       (inner_h-round(h*.105))/self.height_dp)
-            below=(inner_h-round(h*.315))/self.height_dp
-            factor=min(factor,max(beside,below))
-        elif playing and kind=="level":
-            inner_h-=round(h*.105)
+        if regions:
+            # 先尝试原尺寸，所有安全位置都放不下时才按最大可用区域缩小。
+            capacity=max(min((r.width()-2*margin)/self.width_dp,
+                             (r.height()-2*margin)/self.height_dp) for r in regions)
+            factor=min(factor,capacity)
         self.factor=max(.001,min(factor,inner_h/self.height_dp))
         size=max(1,round(self.width_dp*self.factor)),max(1,round(self.height_dp*self.factor))
         if size!=(self.width(),self.height()):
@@ -290,14 +314,14 @@ class Island(QWidget):
     def follow(self, frame):
         """选人优先靠客户端左侧；对局只在实际渲染区域内显示。"""
         if self.start is not None:
-            return
+            return True
         screen = _screen_for(frame,self.screen_obj)
         if not screen:
-            return
+            return False
         desk = screen.geometry()
         visible = frame.intersected(desk)
         if visible.isEmpty():
-            return
+            return False
         selecting = self.view.get("prompt")=="select"
         self.screen_obj=screen
         available=screen.availableGeometry()
@@ -312,22 +336,17 @@ class Island(QWidget):
                 in_client=visible.intersected(available)
                 if not in_client.isEmpty():
                     area=in_client
-        gap=self._resize_to(area,playing=not selecting)
+        regions = None
+        if not selecting:
+            blocked,regions = game_regions(frame,visible,self.view.get("dead"),
+                                           self.view.get("prompt") in ("shop","stats"))
+            if not regions:
+                return False
+        gap=self._resize_to(area,playing=not selecting,regions=regions)
+        if not selecting and self.factor < .1:
+            return False
         if moved:
             x,y = available.left()+pos["x"], available.top()+pos["y"]
-        elif self.view.get("dead") and not selecting:
-            # 4K 实录中回放宽 480，连同目标面板宽约 1100，高约 220。
-            # 沿上沿放在目标面板右侧，中央留给控制条。空间不足时移到目标下方。
-            h = visible.height()
-            x, y = visible.left()+round(h*.515)+gap, visible.top()+gap
-            if (x+self.width()+gap > visible.center().x()-round(h*.105)
-                    or self.height()+2*gap > h):
-                x, y = visible.left()+round(h*.225)+gap, visible.top()+round(h*.105)+gap
-                if x+self.width()+gap>visible.right()+1 or y+self.height()+gap>visible.bottom()+1:
-                    x,y=visible.left()+gap, visible.top()+round(h*.315)+gap
-        elif self.view.get("prompt")=="level":
-            # 推塔或选中目标时，左上角原生属性栏占画面高度的约 10%。
-            x,y = visible.left()+gap, visible.top()+round(visible.height()*.105)+gap
         elif selecting and visible.left()-area.left() >= self.width()+2*gap:
             x,y = visible.left()-self.width()-gap, visible.top()
         elif selecting and area.right()-visible.right() >= self.width()+2*gap:
@@ -336,8 +355,18 @@ class Island(QWidget):
             x,y = visible.left()+gap,visible.top()+gap
         x=max(area.left(),min(x,area.right()+1-self.width()))
         y=max(area.top(),min(y,area.bottom()+1-self.height()))
+        if not selecting:
+            # 保存位置仅在本次发生遮挡时让位，不会改写用户拖动的位置。
+            requested=QRect(QPoint(x,y),self.size())
+            if not moved or any(requested.intersects(zone) for zone in blocked):
+                slot=next((r for r in regions if r.width()>=self.width()+2*gap
+                           and r.height()>=self.height()+2*gap),None)
+                if slot is None:
+                    return False
+                x,y=slot.left()+gap,slot.top()+gap
         if self.pos()!=QPoint(x,y):
             self.move(x,y)
+        return True
 
     def action(self, point):
         for rect, action in self.links:
@@ -380,6 +409,7 @@ class Island(QWidget):
             bounds = screen.availableGeometry()
             self.app.setting("position", dict(screen=screen.name(), x=self.x()-bounds.x(), y=self.y()-bounds.y()))
             self.locate(screen)
+            self.app.present()
             return
         action = self.action(e.pos())
         if action == "step":
@@ -391,15 +421,14 @@ class Island(QWidget):
         p = self.p = QPainter(self)
         p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform | QPainter.TextAntialiasing)
         p.scale(self.factor, self.factor)
-        dark = self.app.theme == "dark"
-        self.c = {k:QColor(v) for k,v in HUD[self.app.theme].items()}
+        self.c = {k:QColor(v) for k,v in HUD.items()}
         self.links = []
         w, h = self.width_dp, self.height_dp
         # 仅底板和边线使用透明色。文字、头像和键位不跟着底板一起变淡。
         bg = QColor(self.c["base"])
         bg.setAlpha(round(2.55 * self.app.settings.get("opacity",65)))
         edge = QColor(self.c["rim"])
-        edge.setAlpha(154 if dark else 174)
+        edge.setAlpha(154)
         outline = QPainterPath()
         outline.moveTo(.6, .6)
         outline.lineTo(w-6,.6)
@@ -640,11 +669,17 @@ class Island(QWidget):
             self.text(win,w-67,y,54,height,"gold",True,True,True)
         if roll := v.get("reroll"):
             self.box(13,top+1,w-26,1,0,"line")
-            self.text(roll["name"],13,top+5,w-143,23,"aqua",True)
-            self.text(f'组合胜率 {roll["win"]:.1f}%',w-143,top+5,130,23,"gold",True,right=True)
-            self.text("同阶刷新估算",13,top+28,98,23,"soft")
-            self.text(f'单格 {roll["single"]:.1f}%',112,top+28,85,23,"text",right=True)
-            self.text(f'三格 {roll["three"]:.1f}%',w-111,top+28,98,23,"text",right=True)
+            # 与上面三张牌共用选取率、胜率两列。先保证长卡名完整，再决定是否加前缀。
+            title = "留意  " + roll["name"]
+            if QFontMetrics(font(HUD_SIZE,True)).horizontalAdvance(title) > w-149:
+                title = roll["name"]
+            self.text(title,13,top+5,w-149,23,"aqua",True)
+            self.text(percent(roll["pick"]),w-128,top+5,54,23,"text",True,True,True)
+            self.text(percent(roll["win"]),w-67,top+5,54,23,"gold",True,True,True)
+            left = roll["remaining"]
+            attempts = f'剩余 {left} 次全刷' if left>1 else '最后 1 次刷新'
+            self.text(attempts,13,top+28,112,23,"soft")
+            self.text(f'刷到概率约 {percent(roll["chance"])}',129,top+28,w-142,23,"text",right=True)
 
     def summary(self):
         v,w = self.view,self.width_dp

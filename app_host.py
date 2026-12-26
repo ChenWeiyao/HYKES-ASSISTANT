@@ -202,7 +202,7 @@ class Controller(QObject):
         self.style_menu.setTitle(name("本局流派","style"))
         self.lock_act.setText(name(("关闭" if self.locked else "开启")+"鼠标穿透","lock"))
         self.visibility.setText(name(("恢复" if self.hidden else "暂停")+"自动提示","visible"))
-        self.theme_act.setText("切换至"+("浅色" if self.theme=="dark" else "深色"))
+        self.theme_act.setText("主窗口切换至"+("浅色" if self.theme=="dark" else "深色"))
         self.ocr_act.setText(("关闭" if self.monitor.ocr_enabled else "开启")+"商店、属性和海克斯识别")
 
     def choose_style(self, key):
@@ -270,7 +270,6 @@ class Controller(QObject):
                 logging.warning("偏好未保存")
 
     def theme_ui(self):
-        self.island.update()
         self.panel.apply_theme()
         self.menu.setStyleSheet(style(self.theme,self.island.factor))
 
@@ -299,7 +298,7 @@ class Controller(QObject):
         target = foreground_bounds(prompt=="select") if prompt and not self.hidden and not preview else None
         wanted = bool(prompt) and (preview or target is not None)
         if target is not None:
-            self.island.follow(target)
+            wanted = self.island.follow(target)
         if self.island.isVisible() != wanted:
             self.island.setVisible(wanted)
             if wanted:
@@ -314,10 +313,12 @@ class Controller(QObject):
         home = game_screen() or min(self.qt.screens(),key=lambda s:s.geometry().x())
         self.setting("position",{})
         self.island.locate(home, True)
+        self.present()
 
     def resize_island(self, value):
         self.setting("zoom",value)
         self.island.locate(self.island.screen_obj)
+        self.present()
 
     def toggle_panel(self):
         if self.panel.isVisible():
@@ -502,7 +503,9 @@ class Controller(QObject):
             screen = game_screen()
             if screen and screen.name()!=self.last_game_screen:
                 self.last_game_screen = screen.name()
-                self.island.locate(screen,True)
+                # 可见的实战提示刚由 present 按游戏客户区定位，不能再移回屏幕顶角。
+                if not self.presented or self.step>=0:
+                    self.island.locate(screen,True)
                 self.theme_ui()
         if self.panel.isVisible() and (revised or now>=self.next_panel):
             self.next_panel=now+.9

@@ -174,7 +174,7 @@ class Monitor:
                 delay = .35
                 state = self.latest
                 if not (self.ocr_enabled and state.get("live") and state.get("mayhem")
-                        and state.get("champion") and not state.get("choices")):
+                        and state.get("champion")):
                     self._set_detection(None)
                     if self.ocr_enabled and _waiting_for_live(state):
                         # 2999 短暂失联时保留已预热的识别进程，不采样。
@@ -192,7 +192,7 @@ class Monitor:
                     clock = state.get("time")
                     opening = (clock is not None and 0 <= clock < 22
                                and not state.get("items") and not state.get("dead"))
-                    priority = started < self.check_cards_until
+                    priority = started < self.check_cards_until or bool(state.get("choices"))
                     names, shop_open = scanner.probe(self.names, cards_first=opening or priority)
                     if shop_open is None:
                         self._set_detection(None)
@@ -200,7 +200,9 @@ class Monitor:
                     cards = scanner.stat_cards
                     slots = scanner.choice_slots if names else ()
                     pending = scanner.ambiguous_slot if len(names)==2 else None
-                    self._set_detection((started, state["champion"], names, shop_open, scanner.blocked, cards, slots, pending))
+                    buttons = scanner.reroll_slots if len(names) == 3 else ()
+                    self._set_detection((started, state["champion"], names, shop_open, scanner.blocked,
+                                         cards, slots, pending, buttons))
                     period = _probe_period(state, names or cards, shop_open, scanner.blocked)
                     if cards or names:
                         # 重抽动画会短暂清空标题。接着检查，避免一次空帧就退回战斗间隔。
@@ -225,13 +227,21 @@ class Monitor:
             setattr(self, attr, value)
         state = self.latest.copy()
         result = self.found
-        if not (self.ocr_enabled and state.get("live") and state.get("mayhem")
-                and not state.get("choices")):
+        if not (self.ocr_enabled and state.get("live") and state.get("mayhem")):
             return state
         now = time.monotonic()
         sample = getattr(self, "shop_sample", None)
         if sample and sample[1] != state.get("champion"):
             sample = None
+        # 接口可能已给出三张牌。只在画面与其逐格一致时补入本帧按钮，绝不覆盖接口标题。
+        if (result and len(result) > 8 and result[1] == state.get("champion")
+                and now - result[0] < .80 and not any(result[3:6])
+                and not (sample and sample[2] and result[0] < sample[3])
+                and isinstance(result[8], tuple) and len(result[8]) == 3
+                and tuple(result[6]) == tuple(state.get("choices") or result[2])):
+            state["reroll_slots"] = result[8]
+        if state.get("choices"):
+            return state
         if result:
             at, cid, names, opened = result[:4]
             blocked = len(result) > 4 and result[4]

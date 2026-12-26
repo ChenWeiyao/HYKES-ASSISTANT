@@ -82,27 +82,37 @@ def exercise(app):
                 box.moveCenter(g.center())
                 app.island.render_view(dict(prompt="augment",kind="live",lines=[
                     ("甲","试验","1%","aug","53%"),("乙","试验","2%","aug","50%"),("丙","试验","3%","aug","48%")]))
-                app.island.follow(box)
+                assert app.island.follow(box)
+                target_panel=QRect(box.left(),box.top(),round(h*.32),round(h*.16))
+                assert not app.island.geometry().intersects(target_panel)
                 assert box.contains(app.island.geometry()), (box,app.island.geometry())
                 result["game_bounds"].append([box.x(),box.y(),box.width(),box.height(),
                                               app.island.x(),app.island.y(),app.island.width(),app.island.height()])
-                app.island.render_view(dict(prompt="shop",dead=True,lines=[
-                    ("成装","卢安娜的飓风 → 无尽之刃","52.1%","build")],first_items=["卢安娜的飓风"]))
-                app.island.follow(box)
+                shop=dict(prompt="shop",lines=[
+                    ("成装","卢安娜的飓风 → 无尽之刃","52.1%","build")],first_items=["卢安娜的飓风"])
+                for prompt in (shop,dict(prompt="stats",best=0,lines=[
+                        ("攻击力","物理输出","+11","stat"),("生命值","生存","+80","stat")])):
+                    app.island.render_view(prompt)
+                    assert app.island.follow(box)
+                    assert box.contains(app.island.geometry())
+                    assert not app.island.geometry().intersects(target_panel)
+                app.island.render_view(dict(shop,dead=True))
+                assert app.island.follow(box)
                 # 排除阵亡回放、目标面板和屏幕正上方的控制条。
                 for region in (QRect(0,0,round(h*.223),round(h*.315)),
-                               QRect(0,0,round(h*.511),round(h*.103)),
+                               QRect(0,0,round(h*.53),round(h*.16)),
                                QRect(box.width()//2-round(.10*h),0,round(.2*h),round(.07*h))):
                     assert not app.island.geometry().intersects(region.translated(box.topLeft()))
                 assert box.contains(app.island.geometry())
                 assert not app.island.grab().isNull()
                 app.island.render_view(dict(prompt="level",skill="W",order="Q → W → E",
                                             lines=[("可加 W","Q → W → E","53.4%","build")]))
-                app.island.follow(box)
-                assert app.island.y() >= box.top() + round(.103*h)
+                assert app.island.follow(box)
+                assert app.island.y() >= box.top() + round(.16*h)
                 assert box.contains(app.island.geometry())
         result["death_anchor"]="beside_recap"
         result["level_anchor"]="below_target"
+        result["target_panel_clear"]=["level","augment","shop","stats"]
         if saved_position:
             app.settings["position"]=saved_position
         app.island.locate(screen)

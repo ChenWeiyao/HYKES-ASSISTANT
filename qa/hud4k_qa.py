@@ -107,20 +107,26 @@ def scene_image(widget, view, index, count, label):
     try:
         if view:
             widget.render_view(view)
-            widget.follow(FRAME)
-            assert FRAME.contains(widget.geometry()) and widget.isHidden()
-            if view.get("prompt")=="level" and not view.get("dead"):
-                assert widget.y() > 220
-                assert not widget.geometry().intersects(QRect(0,0,628,216))
+            assert widget.follow(FRAME)
+            rect = widget.geometry()
+            assert FRAME.contains(rect) and widget.isHidden()
+            dead = view.get("dead")
+            kind = view["prompt"]
+            if kind == "select":
+                assert rect.topLeft() == QPoint(GAP, GAP)
             else:
-                assert widget.y() == GAP
-            if view.get("dead"):
+                target = QRect(0, 0, round(HEIGHT * (.53 if dead else .32)), round(HEIGHT * .16))
+                control = QRect(WIDTH//2-round(HEIGHT*.105), 0, 2*round(HEIGHT*.105), round(HEIGHT*.08))
+                assert not rect.intersects(target) and not rect.intersects(control), (label, rect)
+                if dead or kind in ("shop", "stats"):
+                    assert rect.top() == GAP and target.right() < rect.left() < control.left(), (label, rect)
+                else:
+                    assert rect.left() == GAP and rect.top() > target.bottom(), (label, rect)
+            if dead:
                 # 实机录像中的阵亡回放、目标信息、控制条和打开的商店。
                 for r in (QRect(0,0,480,680), QRect(480,0,620,220),
                           QRect(1700,0,440,160), QRect(330,480,2480,1500)):
                     assert not widget.geometry().intersects(r)
-            else:
-                assert widget.x() == GAP
             widget.render(painter, QPoint(widget.x(), widget.y()))
         # The bottom strip is part of the test harness, outside the widget.
         painter.setRenderHint(QPainter.TextAntialiasing)
@@ -198,7 +204,7 @@ def verify(scenes):
     assert stream["codec_name"] == "h264" and stream["r_frame_rate"] == f"{FPS}/1"
     assert int(stream["nb_frames"]) == FPS * sum(s[0] for s in scenes)
     assert info["format"]["tags"]["title"] == TITLE
-    # Decode the middle frame of every stage and inspect both possible anchors.
+    # Decode the middle frame of each stage and inspect all four HUD positions.
     # The flat background is uniform enough for this to catch stale overlays.
     offset, samples = 0, []
     for duration, *_ in scenes:
@@ -211,19 +217,30 @@ def verify(scenes):
     assert len(raw) == len(scenes) * 960 * 540
     for i, (_, label, expected, state) in enumerate(scenes):
         sample = raw[i*960*540:(i+1)*960*540]
-        def contrast(x, y, w, h):
-            area = b"".join(sample[r*960+x:r*960+x+w] for r in range(y, y+h))
-            return max(area) - min(area)
-        left = contrast(0, 0, 200, 140) > 80
-        if expected == "level":
-            assert contrast(0, 0, 157, 54) < 30, "加点提示遮挡了原生目标栏"
-        beside = contrast(275, 0, 130, 100) > 80
-        center = contrast(425, 0, 110, 40) > 80
-        assert left == bool(expected and not state.get("dead")), label
-        assert beside == bool(expected and state.get("dead")), label
-        assert not center, label
-        assert contrast(25, 487, 380, 36) > 120, "测试标识缺失"
+        check_frame(sample, label, expected, state)
     print(f"抽帧通过，共 {len(scenes)} 个场景。{OUT}", flush=True)
+
+
+def check_frame(sample, label, expected, state):
+    """Inspect a 960×540 grayscale frame, with coordinates at a quarter of 4K."""
+    def contrast(x, y, w, h):
+        area = b"".join(sample[r*960+x:r*960+x+w] for r in range(y, y+h))
+        return max(area) - min(area)
+    dead = bool(state.get("dead"))
+    if expected == "select":
+        assert contrast(0, 0, 135, 85) > 80, label
+    else:
+        assert contrast(0, 0, 286 if dead else 172, 86) < 30, (label, "目标栏")
+        if dead:
+            assert contrast(0, 0, 121, 170) < 30, (label, "阵亡回放")
+        below = contrast(0, 88, 135, 65) > 80
+        assert below == (not dead and expected in ("level", "augment")), label
+    shopping = contrast(177, 0, 105, 84) > 80
+    beside = contrast(291, 0, 123, 84) > 80
+    assert shopping == (not dead and expected in ("shop", "stats")), label
+    assert beside == bool(expected and dead), label
+    assert contrast(424, 0, 112, 43) < 30, (label, "控制条")
+    assert contrast(25, 487, 380, 36) > 120, "测试标识缺失"
 
 
 if __name__ == "__main__":

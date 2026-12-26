@@ -451,7 +451,7 @@ class ToolPage(Pages):
         self.toggle(group,"关闭时最小化到托盘","关闭主窗口后继续运行" if keep else "关闭主窗口时退出海斗助手",
                     keep,lambda checked:self.apply_option("setting","close_to_tray",checked))
         self.sep(group)
-        self.toggle(group,"深色模式","同时切换桌面和局内浮窗",a.theme=="dark",
+        self.toggle(group,"深色模式","仅切换桌面主题，浮窗始终为深色",a.theme=="dark",
                     lambda _: self.apply_option("toggle_theme"))
         self.sep(group)
         self.toggle(group,"自动提示","仅对本次运行生效",not a.hidden,

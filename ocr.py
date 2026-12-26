@@ -442,6 +442,8 @@ class Scanner:
         self.blocked = False
         self.stat_cards = []
         self.choice_slots: tuple[str, str, str] = ("", "", "")
+        # 仅表示每格的普通刷新按钮是否可用。未知既不计为已用，也不计为可用。
+        self.reroll_slots: tuple[bool | None, ...] = (None, None, None)
         self.ambiguous_slot = None
 
     @staticmethod
@@ -527,6 +529,10 @@ class Scanner:
             return None
         if self.blocked or self.stat_cards:
             return []
+        # 桥仅在同帧复读响应中附加按钮状态，避免复读标题混入额外数字。
+        buttons = ""
+        if review:
+            second, _, buttons = second.partition("\x06")
         if peers:
             for (slot, area), detail in zip(peers.items(), second.split("\x05")):
                 if detail:
@@ -552,6 +558,8 @@ class Scanner:
             if effect:
                 choices[-sum(choices)] = (effect, plan[0]-640, (plan[3]-6)/2)
         self.choice_slots = tuple(choices[i][0] if i in choices else "" for i in (-1, 0, 1))
+        if all(self.choice_slots) and re.fullmatch(r"[01?]{3}", buttons):
+            self.reroll_slots = tuple({"1": True, "0": False}.get(c) for c in buttons)
         return [name for name in self.choice_slots if name]
 
     def fast_shop(self) -> bool | None:

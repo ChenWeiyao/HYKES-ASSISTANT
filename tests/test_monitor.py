@@ -11,6 +11,23 @@ CARDS = ["杀戮时间到了", "缩小射线", "魔法飞弹"]
 
 
 class TestMonitorTiming(unittest.TestCase):
+    def test_buttons_must_match_same_fresh_cards_with_or_without_api_titles(self):
+        m = self.m
+        buttons = (False, True, False)
+        m.found = (99.8, 14, CARDS, False, False, [], tuple(CARDS), None, buttons)
+        with patch("monitor.time.monotonic", return_value=100):
+            self.assertEqual(m.current()["reroll_slots"], buttons)
+            m.latest["choices"] = CARDS
+            self.assertEqual(m.current()["reroll_slots"], buttons)
+            m.latest["choices"] = CARDS[::-1]
+            self.assertNotIn("reroll_slots",m.current())
+            m.latest["choices"] = CARDS
+            m.shop_sample = (99.9,14,True,99.9)
+            self.assertNotIn("reroll_slots",m.current())
+            m.shop_sample = None
+        with patch("monitor.time.monotonic", return_value=101):
+            self.assertNotIn("reroll_slots",m.current())
+
     def setUp(self):
         m = self.m = Monitor.__new__(Monitor)
         m.pending = SimpleQueue()
