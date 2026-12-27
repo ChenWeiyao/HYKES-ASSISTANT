@@ -289,12 +289,19 @@ static class OcrBridge
         if (reply == null || reply == "done") return "";
         string[] fields = reply.Split(' ');
         int cx, cy, w, h;
+        if (fields.Length == 2 && fields[0] == "titles" && int.TryParse(fields[1], out cy)
+            && cy >= 0 && cy <= 576)
+            return ReviewArea(frame, 640, cy, 960, 46, true);
         if ((fields.Length != 5 && fields.Length != 6) || fields[0] != "retry" ||
             !int.TryParse(fields[1], out cx) || !int.TryParse(fields[2], out cy) ||
             !int.TryParse(fields[3], out w) || !int.TryParse(fields[4], out h) ||
             cx < 120 || cx > 1160 || cy < 0 || cy > 576 ||
             w < 150 || w > 320 || h < 20 || h > 96) return "";
         string title = ReviewArea(frame, cx, cy, w, h);
+        // 刷新后的第三张可能与首次识别的明暗、字号不同。只重读缺失卡的
+        // 标题，使用反色灰阶和独立缩放，所有结果仍来自同一帧。
+        if (fields.Length == 5 || fields[5] == "body")
+            title += "\u0007" + ReviewArea(frame, cx, cy, w, h, true);
         if (fields.Length == 5) return title;
         if (fields[5] == "body")
         {

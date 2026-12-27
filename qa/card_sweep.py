@@ -24,7 +24,7 @@ class Fixture(Scanner):
         return response.decode("utf8").rstrip("\r\n")
 
     def _read(self, command):
-        assert command == b"done" or command.startswith(b"retry ")
+        assert command == b"done" or command.startswith((b"retry ", b"titles "))
         out = self.exchange(command + b"\n")
         if command.startswith(b"retry "):
             self.review = out

@@ -17,6 +17,41 @@ EMPTY = ("", "", "")
 
 
 class TestCardRecovery(unittest.TestCase):
+    def test_bonus_band_requires_confirmed_titles_at_same_height(self):
+        s = Scanner()
+        partial = "\x02611,123,73,14,戮时间到了\t905,123,59,14,廑法飞弹"
+        good = "\t".join(TITLES).replace(",79,", ",123,")
+        with patch.object(s, "_read", return_value="") as reply:
+            self.assertEqual(s._choices(partial, NAMES), [])
+            reply.assert_called_once_with(b"done")
+        s.bonus_level = True
+        for response, expected in ((good, NAMES), ("\t".join(TITLES), []), (partial[1:], [])):
+            with patch.object(s, "_read", return_value=response) as reply:
+                self.assertEqual(s._choices(partial, NAMES), expected)
+                reply.assert_called_once_with(b"titles 130")
+
+    def test_bonus_round_replaces_refreshed_card_from_same_frame_only(self):
+        from monitor import _bonus_round
+        before = {"champion": 11, "level": 20}
+        after = dict(before, level=21)
+        self.assertTrue(_bonus_round(before, after))
+        for old in (None, after, dict(before, champion=22)):
+            self.assertFalse(_bonus_round(old, after))
+        s = Scanner()
+        names = dict.fromkeys(NAMES + ["鲨鱼诱饵"], "")
+        self.assertEqual(s._choices("\t".join(TITLES), names), NAMES)
+        for i, original in enumerate(TITLES):
+            pair = "\x02" + "\t".join(t for t in TITLES if t != original)
+            title = original.rsplit(",", 1)[0] + ",鯊鱼诱饵"
+            expected = NAMES.copy()
+            expected[i] = "鲨鱼诱饵"
+            with self.subTest(slot=i), patch.object(s, "_read", return_value="\x07"+title+"\x04\x06101"):
+                self.assertEqual(s._choices(pair, names), expected)
+                self.assertEqual(s.reroll_slots, (True, False, True))
+            with patch.object(s, "_read", return_value="\x07"+title[:-1]+"\x04\x06101"):
+                self.assertEqual(len(s._choices(pair, names)), 2)
+                self.assertEqual(s.choice_slots[i], "")
+
     def test_thin_character_and_single_character_title(self):
         s = Scanner()
         names = NAMES+["一起抱抱", "邦！", "珠光手镯"]

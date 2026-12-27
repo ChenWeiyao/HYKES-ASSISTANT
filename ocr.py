@@ -51,7 +51,7 @@ _OCR_VARIANTS = str.maketrans(
     "暫離遊戲連斷開載時須處積極狀態參與記為閒長場對無檢請薦裝點擊進選擇備購買銷殺間縮線飛彈",
     "暂离游戏连断开载时须处积极状态参与记为闲长场对无检请荐装点击进选择备购买销杀间缩线飞弹",
 )
-_OCR_VARIANTS.update(str.maketrans("衝轟陣實傷敵標", "冲轰阵实伤敌标"))
+_OCR_VARIANTS.update(str.maketrans("衝轟陣實傷敵標鯊", "冲轰阵实伤敌标鲨"))
 
 
 def _normalize(text):
@@ -255,6 +255,20 @@ def _match(tokens: str, names: list[str]) -> list[str] | None:
     return None if row is None else [row[1][i][0] for i in sorted(row[1])]
 
 
+def _title_band(tokens):
+    """21 级整排小字都读错时，只定位同行等距的标题带，不用残字猜牌。"""
+    for cy, spans in _text_rows(tokens, positions=True):
+        centers = set()
+        for a, b, h, text in spans:
+            if not 10 <= h <= 22 or not 2 <= len(_normalize(text)) <= 14:
+                continue
+            for slot in (345, 640, 935):
+                if abs((a+b)/2-slot) <= 30:
+                    centers.add(slot)
+        if len(centers) >= 2:
+            return round(cy)
+
+
 def _review_plan(row):
     """只由本帧两个可靠的中心点推算空位；几何异常时保留原来的两张。"""
     baseline, choices, _ = row
@@ -434,6 +448,7 @@ class Scanner:
     """由监控线程独占。关闭标准输入即可让辅助进程退出。"""
 
     def __init__(self):
+        self.bonus_level = False
         self._child = None
         self._responses = None
         self._clear_cards()
@@ -489,7 +504,7 @@ class Scanner:
         review = tokens.startswith("\x02")
         tokens, _, detail = tokens.removeprefix("\x02").partition("\x01")
         plan, second, provisional, peers = None, "", None, {}
-        effect = None
+        effect = band = None
         try:
             row = _match_row(tokens, names, partial=review)
             self.blocked = row is None
@@ -513,6 +528,8 @@ class Scanner:
                         effect = _effect_card(row, plan, tokens, names)
                     elif review:
                         peers = _other_slots(row)
+                        if self.bonus_level and not peers and len(row[1]) < 2:
+                            band = _title_band(tokens)
         finally:
             if review:
                 command = b"done"
@@ -523,6 +540,8 @@ class Scanner:
                 elif peers:
                     left, right = peers.values()
                     command = ("retry %d %d %d %d %d" % (*left, right[0])).encode("ascii")
+                elif band is not None:
+                    command = ("titles %d" % band).encode("ascii")
                 second = self._read(command)
         if review and second is None:
             self._clear_cards()
@@ -533,6 +552,13 @@ class Scanner:
         buttons = ""
         if review:
             second, _, buttons = second.partition("\x06")
+        if band is not None:
+            revised = _match_row(second, names)
+            if not revised or abs(revised[0] - band) > 7 or len(revised[1]) < 2:
+                return []
+            row = revised
+            plan, second = _review_plan(row), ""
+            effect = _effect_card(row, plan, tokens, names)
         if peers:
             for (slot, area), detail in zip(peers.items(), second.split("\x05")):
                 if detail:
@@ -542,7 +568,15 @@ class Scanner:
             return []
         if plan and second:
             second, _, body = second.partition("\x04")
+            second, _, alternate = second.partition("\x07")
             _recover_title(row, plan, second, names)
+            if alternate and len(row[1]) == 2:
+                # 按原有字框和整词规则验证。与本帧唯一的正文证据冲突时不填。
+                trial = (row[0], row[1].copy(), row[2])
+                _recover_title(trial, plan, alternate, names)
+                missing = -sum(row[1])
+                if missing in trial[1] and (not effect or trial[1][missing][0] == effect):
+                    row = trial
             if body and len(row[1]) == 2:
                 effect = _effect_card(row, plan, body, names)
         if provisional is not None:

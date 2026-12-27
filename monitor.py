@@ -21,6 +21,12 @@ def _live_changes(state):
     return None
 
 
+def _bonus_round(old, state):
+    """跨过 21 级时立即查牌。等级只用于唤醒，是否有额外一轮仍看画面。"""
+    return bool(old and old.get("champion") == state.get("champion")
+                and 0 < (old.get("level") or 0) < 21 <= (state.get("level") or 0))
+
+
 def _possible_anvil(old, state):
     # 消耗品不留在背包里。这里只提前检查卡片，不能用金币变化直接触发建议。
     return bool(old and old.get("champion") == state.get("champion")
@@ -76,7 +82,8 @@ class Monitor:
                     if changes is not None or _waiting_for_live(state):
                         delay = .35
                     self.pending.put(("latest", state))
-                    if changes is not None and _possible_anvil(last_live, state):
+                    if changes is not None and (_bonus_round(last_live, state)
+                                                or _possible_anvil(last_live, state)):
                         self._check_cards(time.monotonic())
                     last_live = state if changes is not None else None
                     if changes != previous:
@@ -193,6 +200,7 @@ class Monitor:
                     opening = (clock is not None and 0 <= clock < 22
                                and not state.get("items") and not state.get("dead"))
                     priority = started < self.check_cards_until or bool(state.get("choices"))
+                    scanner.bonus_level = (state.get("level") or 0) >= 21
                     names, shop_open = scanner.probe(self.names, cards_first=opening or priority)
                     if shop_open is None:
                         self._set_detection(None)
