@@ -568,7 +568,7 @@ def run():
             def confirm_update():
                 if update_install.started(opts.updated):
                     app.panel.tools.show_release("updated", app_release.VERSION)
-                    if update_install.idle(app):
+                    if update_install.show_settings_after_update(app):
                         app.open_panel("settings")
             QTimer.singleShot(1200, confirm_update)
         if getattr(sys, "frozen", False):

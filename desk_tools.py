@@ -162,7 +162,9 @@ class ToolsPane(QWidget):
 
     def confirm_restart(self, version):
         prompt = QMessageBox(QMessageBox.Question, "更新海斗助手",
-                             f"现在重启海斗助手并安装 {version} 吗？\n更新会保留现有设置。",
+                             f"现在重启海斗助手并安装 {version} 吗？\n"
+                             "游戏会继续运行，助手提示会短暂中断。\n"
+                             "重启后会自动接入当前对局并保留现有设置。",
                              QMessageBox.Yes | QMessageBox.No, self)
         prompt.button(QMessageBox.Yes).setText("重启安装")
         prompt.button(QMessageBox.No).setText("稍后")
@@ -174,14 +176,9 @@ class ToolsPane(QWidget):
         if self.update_cancel or status not in ("new","ready"):
             return
         installing = status=="ready"
-        if installing:
-            if not update_install.idle(self.app):
-                self.render()
-                return
-            if (not self.confirm_restart(version) or self.kind!="settings"
-                    or not update_install.idle(self.app)):
-                self.render()
-                return
+        if installing and (not self.confirm_restart(version) or self.kind!="settings"):
+            self.render()
+            return
         package,self.update_package = self.update_package,None
         cancel = self.update_cancel = Event()
         self.progress = 0
@@ -214,9 +211,9 @@ class ToolsPane(QWidget):
         version = self.update_result[1]
         self.update_cancel = None
         if stage=="preparing" and result is not None:
-            # 后台准备期间可能已开始匹配。只有在 GUI 线程再次确认后才交给安装器。
+            # 只接受已确认且未取消的安装。排队、选人和加载切换不撤销用户的确认。
             try:
-                if not cancel.is_set() and self.kind=="settings" and update_install.idle(self.app):
+                if not cancel.is_set() and self.kind=="settings":
                     result.authorize()
                     self.app.qt.quit()
                     return
@@ -372,18 +369,13 @@ class ToolsPane(QWidget):
         settings = getattr(a,"settings",{})
         if self.kind=="settings":
             self.autostart = open_startup.enabled()
-            status = self.update_result[0]
-            self.install_blocked = status=="ready" and not update_install.idle(a)
-            if status=="preparing" and not update_install.idle(a):
-                self.stop_update()
-                self.update_result = ("cancelling",self.update_result[1])
             self.hotkeys = normalize(settings.get("hotkeys"))
             keys = getattr(a,"keys",None)
             self.blocked = frozenset(keys.manager.blocked) if keys else frozenset()
         key = (self.kind,self.generation,self.loading,self.expanded,self.body.width(),a.theme,a.patch,
                (a.step,a.playing,a.hidden,a.monitor.ocr_enabled,settings.get("zoom"),settings.get("opacity"),
                 self.autostart,self.update_result,settings.get("close_to_tray",True),bool(settings.get("position")),
-                self.hotkeys,self.blocked,self.install_blocked,self.update_error)
+                self.hotkeys,self.blocked,self.update_error)
                if self.kind=="settings" else (a.patch,a.hub.revision))
         reveal = self.kind=="settings" and self.reveal_update and self.isVisible()
         if not reset and self.signature==key and not reveal:
@@ -531,7 +523,7 @@ class ToolPage(Pages):
         self.label(lines,f"助手版本  {app_release.VERSION}","Name",wrap=True)
         status,ver = pane.update_result
         patch = f"适用游戏补丁  {a.patch}" if a.patch else "正在同步游戏补丁"
-        ready = "排队、选人或对局期间无法安装" if pane.install_blocked else f"{ver} 已下载，更新将保留设置"
+        ready = f"{ver} 已下载，重启时提示会短暂中断" if a.playing else f"{ver} 已下载，更新将保留设置"
         info = {"current":"已是最新版本","error":"检查失败，请稍后重试","new":f"发现新版本  {ver}",
                 "downloading":f"正在下载  {pane.progress}%","ready":ready,"preparing":"正在准备安装…",
                 "cancelling":"正在取消…","failed":pane.update_error,"updated":f"已更新至 {ver}，设置已保留"}
@@ -543,7 +535,7 @@ class ToolPage(Pages):
                         }.get(status,("检查更新",pane.check_updates))
         update = self.button(row,title,action,None,"Action")
         update.setAccessibleName(title)
-        update.setEnabled(action is not None and not (status=="ready" and pane.install_blocked))
+        update.setEnabled(action is not None)
         self.sep(group)
         links = self.box(group,vertical=pane.body.width()<self.px(395),pad=(0,7),space=3)
         for title,path in (("使用指南","/blob/main/docs/guide.md"),("反馈问题","/issues"),("项目主页","")):

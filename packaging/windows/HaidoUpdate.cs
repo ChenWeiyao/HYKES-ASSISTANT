@@ -101,7 +101,6 @@ static class HaidoUpdate
         try
         {
             CheckInstall(key, oldVersion);
-            Require(Process.GetProcessesByName("League of Legends").Length == 0);
             Directory.CreateDirectory(Backup);
             Real(Backup);
             foreach (string part in Parts)

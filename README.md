@@ -2,7 +2,7 @@
 
 ## 快速开始
 
-1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.7/Haido-Setup-1.0.7.exe)**，双击安装。支持 64 位 Windows 10 / 11。
+1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.8/Haido-Setup-1.0.8.exe)**，双击安装。支持 64 位 Windows 10 / 11。
 2. 从开始菜单打开 **海斗助手**，按需选择是否开机自启。助手会驻留在系统托盘，单击魄罗图标或使用默认快捷键 **Ctrl + Alt + D** 打开主窗口。
 3. 打开《英雄联盟》，进入**海克斯大乱斗**。选人、购物、升级和选择强化时会自动出现提示，大厅和排队时保持隐藏。
 
@@ -42,13 +42,18 @@
 
 首次使用需要联网。
 
+**对局中也能更新吗？** 已安装 1.0.8 或更高版本时，打开 **设置 → 关于海斗助手 → 检查更新 → 下载更新 → 重启安装**。只重启助手，游戏继续运行，提示会短暂中断。
+
+还在用 1.0.7 或更早版本？对局中可先下载上方安装包，右键托盘魄罗图标退出助手，装到原目录后重新打开助手。无需退出游戏。
+
 **连不上 GitHub 怎么更新？** 在 **设置 → 关于海斗助手 → 检查更新** 里照常操作。1.0.6 起会自动切换线路。如果你用的是更早的版本，请先从托盘退出助手，用朋友从官方发布页下载的新版安装包覆盖安装一次。
 
 ## 更新记录
 
 | 版本 | 更新内容 |
 | --- | --- |
-| [**1.0.7**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.7)（最新版） | 改善 21 级额外海克斯的识别，减少刷新后只显示两张牌的情况。 |
+| [**1.0.8**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.8)（最新版） | 支持在排队、选人和对局中更新。重启助手后自动接回当前对局。 |
+| [1.0.7](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.7) | 改善 21 级额外海克斯的识别，减少刷新后只显示两张牌的情况。 |
 | [1.0.6](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.6) | 检查或下载更新时，GitHub 连不上会自动尝试备用线路。 |
 | [1.0.5](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.5) | 鼠标移到“有前置条件”上即可查看任务要求。装备任务只列还缺的装备。 |
 | [1.0.4](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.4) | 同轮有多张选后胜率超过 65% 的海克斯时全部提醒，并估算刷到其中任意一张的概率。 |

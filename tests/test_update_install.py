@@ -12,34 +12,16 @@ import update_install as update
 
 
 class GamePhaseTests(unittest.TestCase):
-    def test_ui_blocks_queue_selection_and_live_game(self):
+    def test_restart_never_opens_settings_over_a_game(self):
         app = SimpleNamespace(playing=False, monitor=SimpleNamespace(latest={}))
         for phase in ("Matchmaking", "ReadyCheck", "ChampSelect", "GameStart",
-                      "InProgress", "WaitingForStats", "Reconnect", "unknown"):
+                      "InProgress", "WaitingForStats", "Reconnect", "unknown", "Offline", None):
             app.monitor.latest["phase"] = phase
-            self.assertFalse(update.idle(app), phase)
+            self.assertFalse(update.show_settings_after_update(app), phase)
         app.monitor.latest["phase"] = "Lobby"
-        self.assertTrue(update.idle(app))
+        self.assertTrue(update.show_settings_after_update(app))
         app.playing = True
-        self.assertFalse(update.idle(app))
-
-    @patch("update_install.league._discover")
-    @patch("update_install.psutil.process_iter")
-    def test_real_process_and_fresh_lcu_read(self, processes, discover):
-        processes.return_value = []
-        self.assertTrue(update.safe_to_restart())
-        processes.return_value = [SimpleNamespace(info={"name":"League of Legends.exe"})]
-        self.assertFalse(update.safe_to_restart())
-        discover.assert_not_called()
-        processes.return_value = [SimpleNamespace(info={"name":"LeagueClientUX.exe"})]
-        discover.return_value = None
-        self.assertFalse(update.safe_to_restart())
-        api = discover.return_value = Mock()
-        for phase in ("ReadyCheck", None, "Lobby", "EndOfGame", "Offline", "None"):
-            api.get.return_value = phase
-            self.assertEqual(update.safe_to_restart(), phase in ("Lobby", "EndOfGame", "None"))
-        self.assertEqual(api.close.call_count, 6)
-
+        self.assertFalse(update.show_settings_after_update(app))
 
 class InstallTests(unittest.TestCase):
     def setUp(self):
@@ -65,11 +47,9 @@ class InstallTests(unittest.TestCase):
         (self.work / "ready").touch()
         return Mock(poll=Mock(return_value=None))
 
-    @patch("update_install.safe_to_restart", return_value=True)
-    def test_no_swap_until_authorized_and_cleanup_only_after_ack(self, idle):
+    def test_no_swap_until_authorized_and_cleanup_only_after_ack(self):
         with patch("update_install.subprocess.Popen", side_effect=self.process):
             ticket = update.prepare(self.package, self.cancel)
-        self.assertEqual(idle.call_count, 2)
         self.assertFalse((self.work/"go").exists())
         ticket.authorize()
         self.assertTrue((self.work/"go").exists())
@@ -87,10 +67,12 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.work.exists())
         self.assertTrue(unrelated.exists())
 
-    @patch("update_install.safe_to_restart", side_effect=[True, False])
-    def test_match_started_during_extraction(self, idle):
-        with patch("update_install.subprocess.Popen", side_effect=self.process):
-            with self.assertRaises(UpdateError):
+    def test_cancel_during_extraction(self):
+        def abort(*args, **kwargs):
+            self.cancel.set()
+            return self.process(*args, **kwargs)
+        with patch("update_install.subprocess.Popen", side_effect=abort):
+            with self.assertRaises(UpdateCancelled):
                 update.prepare(self.package, self.cancel)
         self.assertTrue((self.work/"cancel").exists())
         self.assertFalse((self.work/"go").exists())

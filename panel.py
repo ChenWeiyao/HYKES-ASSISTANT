@@ -153,7 +153,8 @@ class Panel(QWidget):
             self.hide()
 
     def hideEvent(self,event):
-        if self.tools.kind and not event.spontaneous():
+        # 开局时会自动收起面板。已确认的安装继续准备，主动按返回或取消仍可中止。
+        if self.tools.kind and not event.spontaneous() and self.tools.update_result[0]!="preparing":
             self.back()
         super().hideEvent(event)
 

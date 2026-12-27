@@ -1,4 +1,4 @@
-"""安装版更新交接。下载、检测客户端和准备安装均在工作线程中进行。"""
+"""安装版更新交接。下载、校验和解包期间旧助手继续工作。"""
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -9,41 +9,19 @@ import sys
 import time
 from uuid import uuid4
 
-import psutil
-
 import app_release
 from app_release import UpdateCancelled, UpdateError
-import league
 
 
-_SAFE = ("None", "Lobby", "EndOfGame")
 _WORK = re.compile(r"\.haido-update-[0-9a-f]{32}")
 _KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\HaidoAssistantOpen"
 _HELPER = "HaidoUpdate.exe"
 
 
-def idle(app):
-    phase = getattr(app.monitor, "latest", {}).get("phase", "Offline")
-    return not app.playing and (phase == "Offline" or phase in _SAFE)
-
-
-def safe_to_restart():
-    """监视器离线时仍需区分未开客户端和暂时无法读取对局。"""
-    try:
-        names = {(p.info["name"] or "").lower() for p in psutil.process_iter(["name"])}
-        if "league of legends.exe" in names:
-            return False
-        if names.isdisjoint({"leagueclient.exe", "leagueclientux.exe"}):
-            return True
-        api = league._discover()
-        if not api:
-            return False
-        try:
-            return api.get(league.PHASE) in _SAFE
-        finally:
-            api.close()
-    except (OSError, ValueError, psutil.Error):
-        return False
+def show_settings_after_update(app):
+    """只在已确认空闲时打开设置。新进程尚未读到客户端时不要抢游戏焦点。"""
+    phase = getattr(app.monitor, "latest", {}).get("phase")
+    return not app.playing and phase in ("None", "Lobby", "EndOfGame")
 
 
 def _plain(path):
@@ -169,8 +147,6 @@ def _stage(package, cancel, root, helper, pid):
     def check():
         if cancel.is_set():
             raise UpdateCancelled("已取消安装")
-        if not safe_to_restart():
-            raise UpdateError("请在对局结束、客户端空闲时重试")
 
     try:
         check()

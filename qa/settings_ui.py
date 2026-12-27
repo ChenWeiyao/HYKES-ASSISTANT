@@ -61,7 +61,7 @@ def updates(a):
         status("ready")
 
     def inspect_prompt(prompt):
-        assert "保留现有设置" in prompt.text()
+        assert "保留现有设置" in prompt.text() and "短暂中断" in prompt.text()
         assert prompt.button(QMessageBox.Yes).text()=="重启安装"
         assert prompt.defaultButton().text()=="稍后"
         return QMessageBox.No
@@ -72,7 +72,6 @@ def updates(a):
     with (patch("app_release.check_latest",return_value=("new","1.1.0")),
           patch.object(update_install,"download",return_value=package) as fetch,
           patch.object(update_install,"prepare") as prepare,
-          patch.object(update_install,"idle",return_value=True) as idle,
           patch.object(QMessageBox,"exec_",return_value=QMessageBox.Yes) as confirm,
           patch.object(qt,"quit") as quit_app):
         check_latest()
@@ -96,19 +95,18 @@ def updates(a):
         download()
         assert has("保留设置")
         capture("ready")
-        idle.return_value = False
+        a.playing = True
         a.toggle_theme()
         capture("busy")
-        assert has("排队") and not next(b for b in pane.body.widget().findChildren(QPushButton)
+        assert has("短暂中断") and next(b for b in pane.body.widget().findChildren(QPushButton)
                                           if b.text()=="重启安装").isEnabled()
-        idle.return_value = True
         p.resize(p.px(1080),p.px(744))
         settle(p)
         confirm.return_value = QMessageBox.No
         button(p,"重启安装").click()
         prepare.assert_not_called()
         confirm.return_value = QMessageBox.Yes
-        for action in ("cancel","busy","busy-then-idle","leave"):
+        for action in ("cancel","leave"):
             ticket = Mock()
             gate = Event()
             def delayed_prepare(value,cancel):
@@ -120,12 +118,6 @@ def updates(a):
             assert has("准备安装")
             if action=="cancel":
                 button(p,"取消安装").click()
-            elif action=="busy":
-                idle.return_value = False
-            elif action=="busy-then-idle":
-                idle.return_value = False
-                settle(p)
-                idle.return_value = True
             else:
                 pane.back.click()
             gate.set()
@@ -133,7 +125,6 @@ def updates(a):
             ticket.cancel.assert_called_once()
             ticket.authorize.assert_not_called()
             quit_app.assert_not_called()
-            idle.return_value = True
             if action=="leave":
                 p.settings_btn.click()
                 settle(p)
@@ -152,10 +143,19 @@ def updates(a):
         calls = []
         ticket.authorize.side_effect = lambda:calls.append(("authorize",get_ident()))
         quit_app.side_effect = lambda:calls.append(("quit",get_ident()))
+        gate = Event()
+        prepare.side_effect = delayed_prepare
         button(p,"重启安装").click()
+        assert a.playing and has("准备安装")
+        a.playing = False
+        p.hide()
+        a.playing = True
+        assert pane.kind=="settings"
+        gate.set()
         wait_for(lambda:quit_app.called)
         assert calls==[("authorize",gui),("quit",gui)]
         ticket.cancel.assert_not_called()
+        a.playing = False
         pane.back.click()
         p.hide()
         pane.show_release("updated",app_release.VERSION)
@@ -290,7 +290,7 @@ def run():
         assert visit.call_count==3
         assert all(item.args[0].host()=="github.com" for item in visit.call_args_list)
     p.close()
-    print("设置页 30 组布局、自启同步、关闭行为、模拟下载与取消、对局拦截、重启交接和链接均通过")
+    print("设置页 30 组布局、自启同步、关闭行为、模拟下载与取消、对局中更新、重启交接和链接均通过")
 
 
 if __name__=="__main__":
