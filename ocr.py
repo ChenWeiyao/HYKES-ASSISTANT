@@ -59,6 +59,15 @@ def _normalize(text):
     return "".join(c for c in normalized if c.isalnum())
 
 
+_PURIST = "纯粹主义者术师"
+# 仅用于整条卡名。横线可能被读成“一”，小字“术”也可能丢掉右上角的点。
+_PURIST_READ = re.compile(r"纯粹主义者一?[术木][师士]")
+
+
+def _purist_match(key, width, height):
+    return 6.5*height <= width <= 11*height and _PURIST_READ.fullmatch(key)
+
+
 def _text_rows(tokens: str, *, stats=False, positions=False, min_height=10):
     """按中心高度聚类，把 Windows OCR 的单字框组合成相邻短语。"""
     rows = []
@@ -92,6 +101,15 @@ def _text_rows(tokens: str, *, stats=False, positions=False, min_height=10):
                 spans[-1][3] += text
             else:
                 spans.append([x, end, height, text])
+        if positions and not stats:
+            # 空格较宽时横线两侧可能分成两块。仅合并同排同字号的完整卡名。
+            for i in range(len(spans)-1, 0, -1):
+                left, right = spans[i-1], spans[i]
+                if (right[0]-left[1] <= 3*left[2] and .7 <= right[2]/left[2] <= 1.4
+                        and _purist_match(_normalize(left[3]+right[3]), right[1]-left[0], left[2])):
+                    left[1] = right[1]
+                    left[3] += right[3]
+                    spans.pop(i)
         yield (baseline, spans) if positions else spans
 
 
@@ -193,7 +211,11 @@ def _resolve_title(text, width, height, known):
         return None
     matches = known.get(key)
     alias = matches is None
-    if alias:
+    if alias and _purist_match(key, width, height):
+        matches = known.get(_PURIST)
+        if not matches or len(matches) != 1:
+            return None
+    elif alias:
         # 字框总跨度仍要接近完整标题的字数，避免把局部片段当作完整词。
         target = _CARD_OCR_ALIASES.get(text)
         length = len(_normalize(target)) if target else 0
@@ -298,9 +320,13 @@ def _complete_band(row, names, *reads):
             row[1][-sum(row[1])] = choice
 
 
-def _title_band(tokens):
-    """21 级整排小字都读错时，只定位同行等距的标题带，不用残字猜牌。"""
+def _title_band(tokens, *, purist_only=False):
+    """小字整排漏读时，只定位同排的标题带，不用残字猜牌。"""
+    if purist_only and ("义" not in tokens or "者" not in tokens):
+        return
     for cy, spans in _text_rows(tokens, positions=True):
+        if purist_only and not any("主义者" in _normalize(s[3]) for s in spans):
+            continue
         centers = set()
         for a, b, h, text in spans:
             if not 10 <= h <= 22 or not 2 <= len(_normalize(text)) <= 14:
@@ -432,6 +458,8 @@ def _recover_title(row, plan, second, names, slot=None):
         return
     key = _normalize(text)
     matches = [name for name in dict.fromkeys(names) if name and _normalize(name) == key]
+    if not matches and _purist_match(key, end-x, h):
+        matches = [n for n in dict.fromkeys(names) if n and _normalize(n) == _PURIST]
     # 只有整块短标题三份一致且词典无冲突时，处理实测的固定误读。
     if short and not matches and text == "汪魔" and "注魔" in names:
         matches = ["注魔"]
@@ -571,8 +599,8 @@ class Scanner:
                         effect = _effect_card(row, plan, tokens, names)
                     elif review:
                         peers = _other_slots(row)
-                        if self.bonus_level and not peers and len(row[1]) < 2:
-                            band = _title_band(tokens)
+                        if not peers and len(row[1]) < 2:
+                            band = _title_band(tokens, purist_only=not self.bonus_level)
         finally:
             if review:
                 command = b"done"

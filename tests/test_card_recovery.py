@@ -17,6 +17,25 @@ EMPTY = ("", "", "")
 
 
 class TestCardRecovery(unittest.TestCase):
+    def test_purist_requires_the_full_title_in_one_slot(self):
+        scanner = Scanner()
+        target = "纯粹主义者 - 术师"
+        names = NAMES + [target]
+        split = "576,79,75,15,纯粹主义者\t675,79,30,15,术师"
+        for title in (split, "578,79,124,15,纯粹主义者一术师",
+                      "578,79,124,15,纯粹主义者-术士", "578,79,124,15,纯粹主义者木师"):
+            self.assertEqual(scanner._choices(PAIR+"\t"+title, names), [NAMES[0],target,NAMES[2]])
+            with patch.object(scanner, "_read", return_value=title):
+                self.assertEqual(scanner._choices("\x02"+PAIR, names), [NAMES[0],target,NAMES[2]])
+        for title in ("576,79,75,15,纯粹主义者", "675,79,30,15,术师",
+                      split.replace("675,79", "675,117"), split.replace("675,", "776,"),
+                      "578,79,124,15,纯粹主义者战士"):
+            self.assertEqual(scanner._choices(PAIR+"\t"+title, names), [NAMES[0],NAMES[2]])
+        alias = "纯粹主义者-术士"
+        raw = PAIR+"\t578,79,124,15,"+alias
+        self.assertEqual(scanner._choices(raw, NAMES), [NAMES[0],NAMES[2]])
+        self.assertEqual(scanner._choices(raw, names+[alias])[1], alias)
+
     def test_long_title_requires_whole_span_and_current_dictionary(self):
         s = Scanner()
         name = "鼓声暴起 低音轰鸣"

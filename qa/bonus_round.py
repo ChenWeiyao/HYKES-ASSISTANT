@@ -17,8 +17,9 @@ def strip(labels, size, resolution):
     png = title_strip("card", size, labels)
     if resolution == 3840:
         return png
+    width, height = {1920: (1598, 324), 2560: (2131, 432)}[resolution]
     image = QImage.fromData(base64.b64decode(png)).scaled(
-        2131, 432, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     buf = QBuffer()
     buf.open(QIODevice.WriteOnly)
     image.save(buf, "PNG")
