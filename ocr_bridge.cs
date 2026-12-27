@@ -289,9 +289,12 @@ static class OcrBridge
         if (reply == null || reply == "done") return "";
         string[] fields = reply.Split(' ');
         int cx, cy, w, h;
+        bool bonus = fields.Length == 7 && fields[6] == "bonus";
+        if (bonus) Array.Resize(ref fields, 6);
         if (fields.Length == 2 && fields[0] == "titles" && int.TryParse(fields[1], out cy)
             && cy >= 0 && cy <= 576)
-            return ReviewArea(frame, 640, cy, 960, 46, true);
+            return ReviewArea(frame, 640, cy, 960, 46, true) + "\u0008"
+                 + ReviewArea(frame, 640, cy+2, 960, 46, true);
         if ((fields.Length != 5 && fields.Length != 6) || fields[0] != "retry" ||
             !int.TryParse(fields[1], out cx) || !int.TryParse(fields[2], out cy) ||
             !int.TryParse(fields[3], out w) || !int.TryParse(fields[4], out h) ||
@@ -312,7 +315,14 @@ static class OcrBridge
         }
         int other;
         if (int.TryParse(fields[5], out other) && other >= 120 && other <= 1160 && Math.Abs(other-cx) >= 180)
-            return title + "\u0005" + ReviewArea(frame, other, cy, w, h);
+        {
+            if (!bonus) return title + "\u0005" + ReviewArea(frame, other, cy, w, h);
+            // 同一帧内将反色卡位和略偏移的标题行分开返回，供上层按字框核对。
+            return title + "\u0007" + ReviewArea(frame, cx, cy, w, h, true)
+                 + "\u0005" + ReviewArea(frame, other, cy, w, h)
+                 + "\u0007" + ReviewArea(frame, other, cy, w, h, true)
+                 + "\u0008" + ReviewArea(frame, 640, cy+2, 960, 46, true);
+        }
         return title;
     }
 

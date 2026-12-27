@@ -17,6 +17,28 @@ EMPTY = ("", "", "")
 
 
 class TestCardRecovery(unittest.TestCase):
+    def test_long_title_requires_whole_span_and_current_dictionary(self):
+        s = Scanner()
+        name = "鼓声暴起 低音轰鸣"
+        raw = "鼓声暴起低音鸣"
+        full = PAIR + "\t574,79,132,15," + raw
+        self.assertEqual(s._choices(full, NAMES + [name])[1], name)
+        self.assertEqual(s._choices(full, NAMES + [name, raw])[1], raw)
+        short = PAIR + "\t588,79,105,15," + raw
+        for row, names in ((short, NAMES + [name]), (full, NAMES)):
+            self.assertEqual(s._choices(row, names), [NAMES[0], NAMES[2]])
+
+    def test_second_band_cannot_override_conflicting_evidence(self):
+        s = Scanner()
+        s.bonus_level = True
+        pair = TITLES[0] + "\t" + TITLES[2]
+        partial = "\x02295,79,98,15,戮时间到了\t900,79,66,15,廑法飞弹"
+        reply = pair + "\x08" + TITLES[1] + "\x06111"
+        with patch.object(s, "_read", return_value=reply):
+            self.assertEqual(s._choices(partial, NAMES), NAMES)
+        with patch.object(s, "_read", return_value=pair+"\x08"+TITLES[1]+"\t610,84,60,15,秘术冲拳"):
+            self.assertEqual(s._choices(partial, NAMES+["秘术冲拳"]), [NAMES[0], NAMES[2]])
+
     def test_bonus_band_requires_confirmed_titles_at_same_height(self):
         s = Scanner()
         partial = "\x02611,123,73,14,戮时间到了\t905,123,59,14,廑法飞弹"

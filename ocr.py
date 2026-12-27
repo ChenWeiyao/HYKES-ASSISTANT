@@ -160,6 +160,8 @@ _CARD_OCR_ALIASES = {
     "俯冲炸": "俯冲轰炸",
     "俯冲螽炸": "俯冲轰炸",
     "俯冲蕞炸": "俯冲轰炸",
+    "鼓声暴起低音鸣": "鼓声暴起 低音轰鸣",
+    "鼓声暴起低音螽鸣": "鼓声暴起 低音轰鸣",
     "睢快不破": "唯快不破",
     "火上浇氵由": "火上浇油",
     "虚却武器": "虚幻武器",
@@ -174,6 +176,7 @@ _CARD_OCR_ALIASES = {
     "火上尧油": "火上浇油",
     "死亡之坏": "死亡之环",
     "回力OK瞟": "回力OK镖",
+    "回力OK縹": "回力OK镖",
     "回力OK漂": "回力OK镖",
     "面包和果茜": "面包和果酱",
 }
@@ -182,6 +185,33 @@ _CARD_OCR_ALIASES = {
 def _complete_title(text, key):
     # 单字卡“邦！”需要叹号也被完整读到，不能只凭一个汉字触发。
     return len(key) >= 2 or unicodedata.normalize("NFKC", text).strip() == "邦!"
+
+
+def _resolve_title(text, width, height, known):
+    key = _normalize(text)
+    if not _complete_title(text, key):
+        return None
+    matches = known.get(key)
+    alias = matches is None
+    if alias:
+        # 字框总跨度仍要接近完整标题的字数，避免把局部片段当作完整词。
+        target = _CARD_OCR_ALIASES.get(text)
+        length = len(_normalize(target)) if target else 0
+        if not target or not (length - .3) * height <= width <= (length + (1.25 if length >= 8 else .5)) * height:
+            return None
+        matches = known.get(_normalize(target))
+        if matches != [target]:
+            return None
+    if len(matches) > 1:
+        # 1322「罪恶快感」与 3004「罪恶快感！」效果完全不同。
+        # 没识别出叹号时，不能断定原文没有叹号。
+        title = "".join(unicodedata.normalize("NFKC", text).split())
+        if "!" not in title:
+            return None
+        matches = [n for n in matches if "".join(unicodedata.normalize("NFKC", n).split()) == title]
+        if len(matches) != 1:
+            return None
+    return matches[0], alias
 
 
 def _match_row(tokens, names, *, partial=False):
@@ -198,28 +228,10 @@ def _match_row(tokens, names, *, partial=False):
         choices = {}
         exact = False
         for x, end, height, text in spans:
-            key = _normalize(text)
-            if not _complete_title(text, key):
+            resolved = _resolve_title(text, end-x, height, known)
+            if not resolved:
                 continue
-            matches = known.get(key)
-            alias = matches is None
-            if alias:
-                # 字框总跨度仍要接近完整标题的字数，避免把局部片段当作完整词。
-                target = _CARD_OCR_ALIASES.get(text)
-                if not target or not (len(target) - .3) * height <= end - x <= (len(target) + .5) * height:
-                    continue
-                matches = known.get(_normalize(target))
-                if matches != [target]:
-                    continue
-            if len(matches) > 1:
-                # 1322「罪恶快感」与 3004「罪恶快感！」效果完全不同。
-                # 没识别出叹号时，不能断定原文没有叹号。
-                title = "".join(unicodedata.normalize("NFKC", text).split())
-                if "!" not in title:
-                    continue
-                matches = [n for n in matches if "".join(unicodedata.normalize("NFKC", n).split()) == title]
-                if len(matches) != 1:
-                    continue
+            name, alias = resolved
             # 辅助进程已将坐标归一化至 1280px。标题应在中、左、右三个区域。
             offset = (x + end) / 2 - 640
             if abs(offset) <= 85:
@@ -231,7 +243,7 @@ def _match_row(tokens, names, *, partial=False):
             if slot in choices:
                 choices.clear()
                 break
-            choices[slot] = (matches[0], offset, height)
+            choices[slot] = (name, offset, height)
             if not alias:
                 exact = True
         # 至少另一张卡必须直接命中词库，不允许仅凭别名触发推荐。
@@ -253,6 +265,37 @@ def _match_row(tokens, names, *, partial=False):
 def _match(tokens: str, names: list[str]) -> list[str] | None:
     row = _match_row(tokens, names)
     return None if row is None else [row[1][i][0] for i in sorted(row[1])]
+
+
+def _complete_band(row, names, *reads):
+    """两张可靠卡片定位空位，补读必须在同一行、同一卡位，冲突时保留空位。"""
+    plan = _review_plan(row)
+    if not plan:
+        return
+    cx, cy, width, height = plan
+    known = {}
+    for name in dict.fromkeys(names):
+        if name:
+            known.setdefault(_normalize(name), []).append(name)
+    candidates = {}
+    for tokens in reads:
+        for baseline, spans in _text_rows(tokens, positions=True):
+            if abs(baseline-cy) > min(6, height/6):
+                continue
+            parts = [(a,b,h,t) for a,b,h,t in spans if abs((a+b)/2-cx) < width/2]
+            if len(parts) != 1:
+                continue
+            a,b,h,t = parts[0]
+            if (abs((a+b)/2-cx) > 26 or a <= cx-width/2 or b >= cx+width/2
+                    or any(not .7 <= h/item[2] <= 1.4 for item in row[1].values())):
+                continue
+            hit = _resolve_title(t, b-a, h, known)
+            if hit:
+                candidates[hit[0]] = (hit[0], (a+b)/2-640, h)
+    if len(candidates) == 1:
+        name, choice = candidates.popitem()
+        if all(item[0] != name for item in row[1].values()):
+            row[1][-sum(row[1])] = choice
 
 
 def _title_band(tokens):
@@ -540,6 +583,8 @@ class Scanner:
                 elif peers:
                     left, right = peers.values()
                     command = ("retry %d %d %d %d %d" % (*left, right[0])).encode("ascii")
+                    if self.bonus_level:
+                        command += b" bonus"
                 elif band is not None:
                     command = ("titles %d" % band).encode("ascii")
                 second = self._read(command)
@@ -552,17 +597,22 @@ class Scanner:
         buttons = ""
         if review:
             second, _, buttons = second.partition("\x06")
+        second, _, shifted = second.partition("\x08")
         if band is not None:
             revised = _match_row(second, names)
             if not revised or abs(revised[0] - band) > 7 or len(revised[1]) < 2:
                 return []
             row = revised
+            _complete_band(row, names, shifted, tokens)
             plan, second = _review_plan(row), ""
             effect = _effect_card(row, plan, tokens, names)
         if peers:
             for (slot, area), detail in zip(peers.items(), second.split("\x05")):
-                if detail:
-                    _recover_title(row, area, detail, names, slot)
+                for attempt in detail.split("\x07"):
+                    if attempt and slot not in row[1]:
+                        _recover_title(row, area, attempt, names, slot)
+            if self.bonus_level:
+                _complete_band(row, names, shifted, tokens)
             plan, second = _review_plan(row), ""
         if len(row[1]) < 2:
             return []
