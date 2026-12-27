@@ -56,6 +56,10 @@
 | [1.0.1](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.1) | 快捷键可以单独修改或关闭，遇到按键冲突时会提醒。 |
 | [1.0.0](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.0) | 首个正式版，支持选人推荐、局内提示和对局复盘。 |
 
-期待各位玩家的使用和反馈。
+## 版本适配与反馈
+
+游戏更新后，如果海斗助手还没适配新版本，欢迎[提交 Issue](https://github.com/ChenWeiyao/HYKES-ASSISTANT/issues/new) 或发邮件到 [wx535353@gmail.com](mailto:wx535353@gmail.com) 催更。
+
+反馈时请尽量注明游戏版本、助手版本和遇到的问题。有截图的话，也可以一起附上。
 
 [设置预览](docs/images/settings.png) · [使用指南](docs/guide.md) · [源码运行与构建](docs/development.md) · [反馈问题](https://github.com/ChenWeiyao/HYKES-ASSISTANT/issues) · [GPLv3](LICENSE) · [第三方声明](THIRD_PARTY.md)
