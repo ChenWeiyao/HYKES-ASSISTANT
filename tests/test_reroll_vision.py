@@ -69,14 +69,19 @@ class TestButtonVision(unittest.TestCase):
                 ((3840, 2160), "000", (False, False, False)),
                 ((1920, 1080), "1?0", (True, None, False)),
                 ((1920, 1080), "x*?", UNKNOWN),
+                ((1920, 1080), "1111", (True, True, True, True)),
+                ((2560, 1440), "0010", (False, False, True, False)),
+                ((3840, 2160), "1001", (True, False, False, True)),
             ):
                 scene = Scene(*size)
                 image = Image.new("RGB", scene.size, "#05161c")
                 # 此处专测按钮取样，小分辨率也将标题保持在 17 像素以上。
-                scene.text(image, NAMES, (-736, 0, 736), .414, max(40, round(2160*17/scene.basis)))
+                names = NAMES if len(buttons)==3 else ["终极刷新", "利刃华尔兹", "回归基本功", "踢踏舞"]
+                slots = [i-(len(names)-1)/2 for i in range(len(names))]
+                scene.text(image, names, [736*i for i in slots], .414, max(40, round(2160*17/scene.basis)))
                 draw = ImageDraw.Draw(image)
                 scale = scene.basis / 1080
-                for slot, glyph in zip((-1, 0, 1), buttons):
+                for slot, glyph in zip(slots, buttons):
                     x = round(scene.center + (6+369*slot)*scale)
                     y = round(scene.top + 766*scale)
                     radius = round(6*scale)
@@ -94,10 +99,10 @@ class TestButtonVision(unittest.TestCase):
                                   (x+scale, y-2*scale)], fill=color)
                 with self.subTest(size=size, buttons=buttons):
                     try:
-                        result = reader._choices(reader.send(encoded(image)), NAMES)
+                        result = reader._choices(reader.send(encoded(image)), names)
                     except RuntimeError as error:
                         if str(error).startswith("!中文 OCR"):
                             self.skipTest("Windows 未安装中文 OCR 语言包")
                         raise
-                    self.assertEqual(result, NAMES)
+                    self.assertEqual(result, names)
                     self.assertEqual(reader.reroll_slots, expected)

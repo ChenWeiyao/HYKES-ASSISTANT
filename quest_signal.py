@@ -32,17 +32,17 @@ def _bag(items):
 
 
 def _frame(state):
-    """返回三格标题。空元组表示卡片已收起，None 表示不可信。"""
+    """返回三格或四格标题。空元组表示卡片已收起，None 表示不可信。"""
     if any(state.get(k) for k in ("manual", "stat_cards", "ocr_blocked", "ocr_error",
                                   "scan_error", "rerolled")):
         return None
     names = tuple(map(canonical, state.get("choices") or ()))
     if not names:
         return ()
-    if len(names) not in (2, 3) or not all(names) or len(set(names)) != len(names):
+    if len(names) not in (2, 3, 4) or not all(names) or len(set(names)) != len(names):
         return None
     slots = tuple(map(canonical, state["choice_slots"])) if state.get("choice_slots") else names
-    if len(slots) != 3 or tuple(filter(None, slots)) != names:
+    if len(slots) not in (3,4) or tuple(filter(None, slots)) != names:
         return None
     return slots
 
@@ -137,7 +137,7 @@ class QuestSignal:
                 self.offer = None
             partial = "" in choices
             task_visible = not self.allowed.isdisjoint(choices)
-            if partial and self.offer and all(not new or new == old
+            if partial and self.offer and len(choices)==len(self.offer.names) and all(not new or new == old
                                               for new, old in zip(choices, self.offer.names)):
                 # 短暂漏读同位置的一列时保留最后完整候选，不跨帧拼出新任务。
                 # 两张可见时只能手动确认，完整帧重新出现后才重新观察赠品。

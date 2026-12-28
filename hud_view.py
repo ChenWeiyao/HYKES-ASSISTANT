@@ -113,11 +113,12 @@ def make_view(state, rows, guide, prompt):
     elif prompt == "stats":
         v = stat_view(guide.get("stat_cards") or [])
     elif prompt == "augment":
-        ranked = guide.get("augments",[])[:3]
+        count = 4 if len(state.get("choice_slots") or state.get("choices") or ())==4 else 3
+        ranked = guide.get("augments",[])[:count]
         # 根据游戏画面的次序展示，评分只控制强调色。
         offered = list(dict.fromkeys(aug_key(s) for s in state.get("choices",[])))
         keyed = {aug_key(r["name"]):r for r in ranked}
-        aligned = bool((state.get("ocr") or state.get("demo")) and len(offered)==len(keyed)==3
+        aligned = bool((state.get("ocr") or state.get("demo")) and len(offered)==len(keyed)==count
                        and set(offered)==set(keyed))
         # 即使只有两张标题可读，也保留它们的相对次序。
         ordered = ([keyed[k] for k in offered if k in keyed]
@@ -135,7 +136,7 @@ def make_view(state, rows, guide, prompt):
         if not lines:
             return {}
         title = "海克斯"
-        if state.get("ocr") and len(lines)<3:
+        if state.get("ocr") and len(lines)<count:
             title = f"海克斯  ·  识别到 {len(lines)} 项"
         if state.get("manual"):
             title = "海克斯  ·  手动对比"
@@ -146,13 +147,15 @@ def make_view(state, rows, guide, prompt):
         if conditions:
             v["conditions"] = conditions
         variants = guide.get("variants")
-        if variants and len(lines)==2 and state.get("ocr") and variants["slot"] in (0,1,2):
+        if variants and len(lines)==count-1 and state.get("ocr") and variants["slot"] in range(count):
             pending = [(row["name"], tag, percent(row.get("pick")),"aug",percent(row.get("win")))
                        for row,tag in zip(variants["rows"],("击杀加速","驾驶飞弹"))]
             lines.insert(variants["slot"],pending[0])
             v.update(variant_slot=variants["slot"],variant_rows=pending,label="海克斯  ·  核对效果",best=-1)
-        elif len(lines)==3 and guide.get("reroll") and not state.get("manual"):
+        elif len(lines)==count and guide.get("reroll") and not state.get("manual"):
             v["reroll"] = guide["reroll"]
+        if count==4:
+            v["four_cards"] = True
     elif prompt == "level":
         skills = guide.get("skills")
         if not skills:
@@ -173,7 +176,7 @@ def make_view(state, rows, guide, prompt):
     style = guide.get("style") or {}
     if v and style and prompt in ("augment","level","shop","stats"):
         v["style"] = style["label"]
-        if prompt=="augment" and len(v["lines"])==3 and not v.get("variant_rows") and not state.get("manual"):
+        if prompt=="augment" and len(v["lines"])==count and not v.get("variant_rows") and not state.get("manual"):
             v["label"] = "海克斯  ·  "+style["label"]
         if prompt=="stats":
             budget = guide.get("crit")

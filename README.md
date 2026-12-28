@@ -2,7 +2,7 @@
 
 ## 快速开始
 
-1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.9/Haido-Setup-1.0.9.exe)**，双击安装。支持 64 位 Windows 10 / 11。
+1. **[下载 Windows 安装包](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/download/v1.0.10/Haido-Setup-1.0.10.exe)**，双击安装。支持 64 位 Windows 10 / 11。
 2. 从开始菜单打开 **海斗助手**，按需选择是否开机自启。助手会驻留在系统托盘，单击魄罗图标或使用默认快捷键 **Ctrl + Alt + D** 打开主窗口。
 3. 打开《英雄联盟》，进入**海克斯大乱斗**。选人、购物、升级和选择强化时会自动出现提示，大厅和排队时保持隐藏。
 
@@ -52,7 +52,8 @@
 
 | 版本 | 更新内容 |
 | --- | --- |
-| [**1.0.9**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.9)（最新版） | 修复「纯粹主义者 - 术师」因横线、字距或「术士」写法导致的漏读。 |
+| [**1.0.10**](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.10)（最新版） | 支持海克斯四选一，按画面顺序显示四张牌并识别各自的刷新按钮。 |
+| [1.0.9](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.9) | 修复「纯粹主义者 - 术师」因横线、字距或「术士」写法导致的漏读。 |
 | [1.0.8](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.8) | 支持在排队、选人和对局中更新。重启助手后自动接回当前对局。 |
 | [1.0.7](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.7) | 改善 21 级额外海克斯的识别，减少刷新后只显示两张牌的情况。 |
 | [1.0.6](https://github.com/ChenWeiyao/HYKES-ASSISTANT/releases/tag/v1.0.6) | 检查或下载更新时，GitHub 连不上会自动尝试备用线路。 |

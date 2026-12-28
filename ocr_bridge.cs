@@ -116,22 +116,25 @@ static class OcrBridge
         }
     }
 
-    static bool ButtonsVisible(IntPtr window, int center, int top, int basis)
+    static bool ButtonsVisible(IntPtr window, int center, int top, int basis, bool four = false)
     {
-        for (int slot = -1; slot <= 1; slot++)
+        for (double slot = four ? -1.5 : -1; slot <= 1.5; slot++)
         for (int edge = -1; edge <= 1; edge++)
-            if (WindowFromPoint(new System.Drawing.Point(center + basis*(369*slot+6+24*edge)/1080,
+            if (WindowFromPoint(new System.Drawing.Point(center + (int)(basis*(369*slot+6+24*edge)/1080),
                     top + basis*766/1080)) != window) return false;
         return true;
     }
 
-    // 以 1080p 坐标稀疏读底色，再校验居中的圆形箭头。只传三位可用状态，
+    // 以 1080p 坐标稀疏读底色，再校验居中的圆形箭头。只传对应卡位的可用状态，
     // 不把按钮传给文字 OCR。无法确认的图案和底色返回未知，不能推断升阶或双刷。
-    static char RerollButton(Bitmap image, int basis, int top, int slot)
+    static char RerollButton(Bitmap image, int basis, int top, double slot)
     {
         if (basis < 540) return '?';
         double scale = basis / 1080d;
-        int center = image.Width/2, dx = 6 + 369*slot;
+        int center = image.Width/2;
+        double dx = 6 + 369*slot;
+        if (center < (Math.Abs(dx)+26)*scale || top + 754*scale < 0 ||
+            top + 778*scale >= image.Height) return '?';
         int brown = 0, gray = 0;
         for (int y = -10; y <= 10; y += 5)
         for (int x = -25; x <= 25; x += 5)
@@ -173,8 +176,12 @@ static class OcrBridge
         return ready ? '1' : '0';
     }
 
-    static string ButtonCodes(Bitmap image, int basis, int top)
+    static string ButtonCodes(Bitmap image, int basis, int top, bool four)
     {
+        if (four)
+            return new string(new char[] {RerollButton(image, basis, top, -1.5),
+                RerollButton(image, basis, top, -.5), RerollButton(image, basis, top, .5),
+                RerollButton(image, basis, top, 1.5)});
         return new string(new char[] {RerollButton(image, basis, top, -1),
             RerollButton(image, basis, top, 0), RerollButton(image, basis, top, 1)});
     }
@@ -186,16 +193,27 @@ static class OcrBridge
             string first = Recognize(strip, true);
             if (window != IntPtr.Zero && window != GetForegroundWindow()) return "-";
             if (first.Length == 0 || first.StartsWith("!") || first.Contains("\u0001")) return first;
-            string retry = ReviewCard(strip, first);
-            // 只在同帧复读的第二条响应末尾追加状态，保留原始首读、碎片及测试接口。
-            string buttons = ButtonCodes(image, basis, top);
-            // 竖屏录像可能仅保留了居中方形游戏画面。备选比例要求三个图标均验证通过。
-            if (buttons == "???" && square > basis)
+            bool four;
+            string retry = ReviewCard(strip, first, out four);
+            if (four && window != IntPtr.Zero)
             {
-                string alt = ButtonCodes(image, square, top+(basis-square)/2);
+                var origin = new System.Drawing.Point();
+                if (!ClientToScreen(window, ref origin)) return retry;
+                Rect r;
+                if (!GetClientRect(window, out r) ||
+                    !ButtonsVisible(window, origin.X + r.Right/2, origin.Y + (r.Bottom-basis)/2, basis, true))
+                    return retry;
+            }
+            // 只在同帧复读的第二条响应末尾追加状态，保留原始首读、碎片及测试接口。
+            string buttons = ButtonCodes(image, basis, top, four);
+            string unknown = four ? "????" : "???";
+            // 竖屏录像可能仅保留了居中方形游戏画面。备选比例要求三个图标均验证通过。
+            if (buttons == unknown && square > basis)
+            {
+                string alt = ButtonCodes(image, square, top+(basis-square)/2, four);
                 if (!alt.Contains("?")) buttons = alt;
             }
-            return buttons == "???" ? retry : retry + "\u0006" + buttons;
+            return buttons == unknown ? retry : retry + "\u0006" + buttons;
         }
     }
 
@@ -283,11 +301,20 @@ static class OcrBridge
     // 缺少一张，收到 done 直接释放本帧；不保留跨帧缓存，也不再截一次屏。
     static string ReviewCard(Bitmap frame, string first)
     {
+        bool four;
+        return ReviewCard(frame, first, out four);
+    }
+
+    static string ReviewCard(Bitmap frame, string first, out bool four)
+    {
+        four = false;
         if (first.Length == 0 || first.StartsWith("!") || first.Contains("\u0001")) return first;
         Console.WriteLine("\u0002" + first);
         string reply = Console.ReadLine();
         if (reply == null || reply == "done") return "";
         string[] fields = reply.Split(' ');
+        four = fields[0] == "four";
+        if (four && fields.Length == 1) return "";
         int cx, cy, w, h;
         bool bonus = fields.Length == 7 && fields[6] == "bonus";
         if (bonus) Array.Resize(ref fields, 6);
@@ -295,7 +322,7 @@ static class OcrBridge
             && cy >= 0 && cy <= 576)
             return ReviewArea(frame, 640, cy, 960, 46, true) + "\u0008"
                  + ReviewArea(frame, 640, cy+2, 960, 46, true);
-        if ((fields.Length != 5 && fields.Length != 6) || fields[0] != "retry" ||
+        if ((fields.Length != 5 && fields.Length != 6) || (!four && fields[0] != "retry") ||
             !int.TryParse(fields[1], out cx) || !int.TryParse(fields[2], out cy) ||
             !int.TryParse(fields[3], out w) || !int.TryParse(fields[4], out h) ||
             cx < 120 || cx > 1160 || cy < 0 || cy > 576 ||
@@ -316,6 +343,9 @@ static class OcrBridge
         int other;
         if (int.TryParse(fields[5], out other) && other >= 120 && other <= 1160 && Math.Abs(other-cx) >= 180)
         {
+            if (four) return title + "\u0007" + ReviewArea(frame, cx, cy, w, h, true)
+                 + "\u0005" + ReviewArea(frame, other, cy, w, h)
+                 + "\u0007" + ReviewArea(frame, other, cy, w, h, true);
             if (!bonus) return title + "\u0005" + ReviewArea(frame, other, cy, w, h);
             // 同一帧内将反色卡位和略偏移的标题行分开返回，供上层按字框核对。
             return title + "\u0007" + ReviewArea(frame, cx, cy, w, h, true)

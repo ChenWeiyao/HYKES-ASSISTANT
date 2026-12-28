@@ -207,8 +207,8 @@ class Monitor:
                         continue
                     cards = scanner.stat_cards
                     slots = scanner.choice_slots if names else ()
-                    pending = scanner.ambiguous_slot if len(names)==2 else None
-                    buttons = scanner.reroll_slots if len(names) == 3 else ()
+                    pending = scanner.ambiguous_slot if len(names)+1==len(slots) else None
+                    buttons = scanner.reroll_slots if len(names)==len(slots) and names else ()
                     self._set_detection((started, state["champion"], names, shop_open, scanner.blocked,
                                          cards, slots, pending, buttons))
                     period = _probe_period(state, names or cards, shop_open, scanner.blocked)
@@ -241,11 +241,12 @@ class Monitor:
         sample = getattr(self, "shop_sample", None)
         if sample and sample[1] != state.get("champion"):
             sample = None
-        # 接口可能已给出三张牌。只在画面与其逐格一致时补入本帧按钮，绝不覆盖接口标题。
+        # 接口可能已给出候选牌。只在画面与其逐格一致时补入本帧按钮，绝不覆盖接口标题。
         if (result and len(result) > 8 and result[1] == state.get("champion")
                 and now - result[0] < .80 and not any(result[3:6])
                 and not (sample and sample[2] and result[0] < sample[3])
-                and isinstance(result[8], tuple) and len(result[8]) == 3
+                and isinstance(result[8], tuple) and len(result[8]) in (3,4)
+                and len(result[8]) == len(result[6])
                 and tuple(result[6]) == tuple(state.get("choices") or result[2])):
             state["reroll_slots"] = result[8]
         if state.get("choices"):
@@ -268,9 +269,9 @@ class Monitor:
                         state.update(stat_cards=cards, ocr=True)
                     elif len(names) >= 2:
                         state.update(choices=names, ocr=True)
-                        if len(result) > 6 and isinstance(result[6], tuple) and len(result[6]) == 3:
+                        if len(result) > 6 and isinstance(result[6], tuple) and len(result[6]) in (3,4):
                             state["choice_slots"] = result[6]
-                            if len(result)>7 and isinstance(result[7],tuple) and len(names)==2:
+                            if len(result)>7 and isinstance(result[7],tuple) and len(names)+1==len(result[6]):
                                 state["ambiguous_slot"] = result[7]
         if sample and now - sample[0] < SHOP_FRESHNESS:
             # 商店被拖到屏幕一侧时，仍接受最近一次开关之后的明确文字证据。

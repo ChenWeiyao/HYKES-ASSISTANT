@@ -536,7 +536,7 @@ def analyze(state, heroes, details, catalog, items, meta=None):
         budget = None
     uncertain = state.get("ambiguous_slot")
     variants = None
-    if uncertain and uncertain[1]=="罪恶快感" and len(state.get("choices",()))==2:
+    if uncertain and uncertain[1]=="罪恶快感" and len(state.get("choices",())) in (2,3):
         candidate = dict(state,choices=["罪恶快感","罪恶快感！"])
         options = augment_options(details,catalog,candidate,hero,counters,items)
         if len(options)==2:

@@ -66,7 +66,7 @@ class Fixture(Scanner):
         return result
 
     def _read(self, command):
-        if command != b"done" and not command.startswith(b"retry "):
+        if command != b"done" and not command.startswith((b"retry ", b"titles ", b"four")):
             raise ValueError("仅允许同帧复读")
         return self.send(command)
 

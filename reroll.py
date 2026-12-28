@@ -60,23 +60,24 @@ class OfferTracker:
         if any(state.get(k) for k in ("manual","ocr_blocked","ocr_error","stat_cards","scan_error")):
             return None
         names = state.get("choices") or []
-        if len(names) not in (2,3):
+        if len(names) not in (2,3,4):
             return None
         slots = tuple(state.get("choice_slots") or names)
-        if len(slots) != 3 or [s for s in slots if s] != list(names) or len(set(names)) != len(names):
+        count = len(slots)
+        if count not in (3,4) or [s for s in slots if s] != list(names) or len(set(names)) != len(names):
             return None
         band = 1 + sum((state.get("level") or 0) >= n for n in (7,11,15))
         buttons = state.get("reroll_slots")
-        readable = isinstance(buttons, (list,tuple)) and len(buttons)==3
-        # 明星卡可能无间隔地紧接普通轮。三张全换且已用的按钮恢复，可提前认作新轮。
-        full = len(names)==3 and readable and all(v is True for v in buttons)
+        readable = isinstance(buttons, (list,tuple)) and len(buttons)==count
+        # 明星卡可能无间隔地紧接普通轮。整排全换且已用的按钮恢复，可提前认作新轮。
+        full = len(names)==count and readable and all(v is True for v in buttons)
         disjoint = not set(names).intersection(self.slots)
-        # 上一轮直接选牌时没有灰按钮。等待新三张及其按钮稳定，避免把换牌动画当作新轮。
+        # 上一轮直接选牌时没有灰按钮。等待新标题及其按钮稳定，避免把换牌动画当作新轮。
         if not full or slots != self.slots:
             self.pending_full = (slots,now) if full and disjoint and not self.bonus else None
         confirmed = (self.pending_full and self.pending_full[0] == slots
                      and now - self.pending_full[1] >= .30)
-        new_round = self.last is None or confirmed or (disjoint and (
+        new_round = self.last is None or len(self.slots)!=count or confirmed or (disjoint and (
             now - self.last > 2.0 or self.level_band != band or self.pending_bonus or (self.saw_disabled and full)
             or not set(self.slots).isdisjoint(state.get("augments") or ())
             or state.get("new_offer") is True))
@@ -85,7 +86,7 @@ class OfferTracker:
             self.stage = band if self.level_band != band else None
             self.level_band = band
             self.bonus, self.pending_bonus = self.pending_bonus, False
-            self.used = [0] * 3
+            self.used = [0] * count
             self.saw_disabled = False
             self.last_read = None
             self.uncertain = False
@@ -99,7 +100,7 @@ class OfferTracker:
         self.seen.update(names)
         if state.get("golden_reroll") or (state.get("rerolled") and not any(self.used)):
             self.uncertain = True
-        if self.uncertain or len(names) != 3:
+        if self.uncertain or len(names) != count:
             return None
         # 布尔值来自按钮，整数只接受明确的逐格计数。看不清时不假定还有三次。
         if not readable:
@@ -164,7 +165,7 @@ def estimate_reroll(state, hero, details, catalog, key):
     info = state.get("unrolled") or {}
     remaining = info.get("remaining")
     names = state.get("choices") or ()
-    if (type(remaining) is not int or not 1 <= remaining <= 6 or len(names) != 3
+    if (type(remaining) is not int or len(names) not in (3,4) or not 1 <= remaining <= 2*len(names)
             or state.get("manual") or state.get("golden_reroll") or state.get("rerolled")):
         return None
     record = hero.get("records", {}).get("aramkit") or {}
@@ -175,7 +176,7 @@ def estimate_reroll(state, hero, details, catalog, key):
     observed = {key(a["name"]):a for a in data.get("augments", [])
                 if a.get("name") and (a.get("n") or 0) > 0 and a.get("tier") in TIER}
     current = {key(s) for s in names}
-    if len(current) != 3 or not current <= observed.keys():
+    if len(current) != len(names) or not current <= observed.keys():
         return None
     offered = [observed[k] for k in current]
     tier = offered[0]["tier"]

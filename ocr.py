@@ -236,6 +236,42 @@ def _resolve_title(text, width, height, known):
     return matches[0], alias
 
 
+class _FourSlots(dict):
+    """四选一卡位按 0..3 编号。三选一沿用以中央为 0 的坐标。"""
+    centers = (198, 493, 787, 1082)
+
+    def missing(self, baseline):
+        height = round(sum(t[2] for t in self.values()) / len(self))
+        return {i: (x, round(baseline), 264, 2*height+6)
+                for i,x in enumerate(self.centers) if i not in self}
+
+
+def _four_slots(spans, known):
+    # 标题带归一化宽 1280。四选一的中线两侧各空半个卡距，
+    # 必须有内侧标题作为证据，不能将普通三选一的两张外牌误判为四选一。
+    slots = _FourSlots()
+    exact = False
+    for a,b,h,text in spans:
+        cx = (a+b)/2
+        if abs(cx-640) <= 60 and _normalize(text) in known:
+            return None
+        slot = next((i for i,x in enumerate(slots.centers) if abs(x-cx)<=30), None)
+        if slot is None or not 10 <= h <= 38:
+            continue
+        hit = _resolve_title(text,b-a,h,known)
+        if not hit:
+            continue
+        if slot in slots or any(t[0]==hit[0] for t in slots.values()):
+            return None
+        exact |= not hit[1]
+        slots[slot] = (hit[0], cx-640, h)
+    if len(slots)<2 or not exact or not ({1,2} & slots.keys()):
+        return None
+    heights = [v[2] for v in slots.values()]
+    if max(heights)<=1.5*min(heights):
+        return slots
+
+
 def _match_row(tokens, names, *, partial=False):
     """返回已验证的同行卡位与几何信息。None 表示有系统遮挡。"""
     rows = list(_text_rows(tokens, positions=True))
@@ -247,6 +283,9 @@ def _match_row(tokens, names, *, partial=False):
             known.setdefault(_normalize(name), []).append(name)
     single = None
     for baseline, spans in rows:
+        four = _four_slots(spans, known)
+        if four:
+            return baseline, four, spans
         choices = {}
         exact = False
         for x, end, height, text in spans:
@@ -394,7 +433,7 @@ def _description_index(entries):
 
 def _effect_card(row, plan, tokens, names):
     """卡名被贴纸覆盖时，在同帧同一空位内核对效果。绝不沿用上一帧。"""
-    if not plan or len(row[1]) != 2 or not isinstance(names, dict):
+    if not plan or len(row[1]) < 2 or not isinstance(names, dict):
         return
     cx, cy, width, height = plan
     size = (height - 6) / 2
@@ -472,13 +511,13 @@ def _recover_title(row, plan, second, names, slot=None):
     choices[-sum(choices) if slot is None else slot] = (matches[0], (x+end)/2-640, h)
 
 
-def _ambiguous_title(row, plan, tokens, second, names):
+def _ambiguous_title(row, plan, tokens, second, names, slot=None):
     """1322 和 3004 都是黄金。仅用本帧、同一卡位的标题和效果文字区分。"""
-    if not plan or len(row[1]) != 2 or not {"罪恶快感", "罪恶快感！"}.issubset(names):
+    if not plan or len(row[1]) != (2 if slot is None else 3) or not {"罪恶快感", "罪恶快感！"}.issubset(names):
         return None
     cx, cy, width, height = plan
     _, choices, spans = row
-    missing = -sum(choices)
+    missing = -sum(choices) if slot is None else slot
     if any(_normalize(title)=="罪恶快感" for title,_,_ in choices.values()):
         return None
     evidence = [(x, end, h, text) for x,end,h,text in spans
@@ -510,7 +549,7 @@ def _ambiguous_title(row, plan, tokens, second, names):
              ("移动速度" in body and "攻击速度" in body))
     rocket = punctuated or any(t in body for t in ("召唤师技能","飞弹","一枚导弹","駕駛","建筑物或地形"))
     if speed==rocket:
-        return missing+1, "罪恶快感"
+        return missing+1 if slot is None else slot, "罪恶快感"
     choices[missing] = ("罪恶快感" if speed else "罪恶快感！",(x+end)/2-640,h)
     return None
 
@@ -527,7 +566,7 @@ class Scanner:
     def _clear_cards(self):
         self.blocked = False
         self.stat_cards = []
-        self.choice_slots: tuple[str, str, str] = ("", "", "")
+        self.choice_slots: tuple[str, ...] = ("", "", "")
         # 仅表示每格的普通刷新按钮是否可用。未知既不计为已用，也不计为可用。
         self.reroll_slots: tuple[bool | None, ...] = (None, None, None)
         self.ambiguous_slot = None
@@ -575,7 +614,7 @@ class Scanner:
         review = tokens.startswith("\x02")
         tokens, _, detail = tokens.removeprefix("\x02").partition("\x01")
         plan, second, provisional, peers = None, "", None, {}
-        effect = band = None
+        effect = band = four = None
         try:
             row = _match_row(tokens, names, partial=review)
             self.blocked = row is None
@@ -584,12 +623,14 @@ class Scanner:
                 if detail:
                     full = match_stat_cards(list(_text_rows(detail, stats=True)))
                     self.stat_cards = combine_stat_reads(self.stat_cards, full)
+                elif not self.stat_cards and isinstance(row[1], _FourSlots):
+                    four = row[1].missing(row[0])
                 elif not self.stat_cards:
                     # 一张短标题完全漏读，同时另一张缺叹号。仅借后者的几何位置
                     # 定位短标题，正式判定前删除临时卡名，仍需两张可信标题。
                     if review and len(row[1]) < 2 and "罪" in tokens and "罪恶快感！" in names:
                         located = _match_row(tokens, [n for n in names if n!="罪恶快感！"])
-                        if located and len(located[1])==2:
+                        if located and not isinstance(located[1], _FourSlots) and len(located[1])==2:
                             for index,(name,_,_) in located[1].items():
                                 if name=="罪恶快感":
                                     row, provisional = located, index
@@ -604,7 +645,16 @@ class Scanner:
         finally:
             if review:
                 command = b"done"
-                if plan:
+                if four is not None:
+                    command = b"four"
+                    if four:
+                        areas = list(four.values())
+                        command += (" %d %d %d %d" % areas[0]).encode("ascii")
+                        if len(areas)==2:
+                            command += (" %d" % areas[1][0]).encode("ascii")
+                        elif isinstance(names, dict):
+                            command += b" body"
+                elif plan:
                     command = ("retry %d %d %d %d" % plan).encode("ascii")
                     if isinstance(names, dict) and provisional is None and not effect:
                         command += b" body"
@@ -625,11 +675,33 @@ class Scanner:
         buttons = ""
         if review:
             second, _, buttons = second.partition("\x06")
+        if four is not None:
+            choices = row[1]
+            for (slot, area), detail in zip(four.items(), second.split("\x05")):
+                title, _, body = detail.partition("\x04")
+                for attempt in title.split("\x07"):
+                    if attempt and slot not in choices:
+                        _recover_title(row, area, attempt, names, slot)
+                if slot not in choices:
+                    self.ambiguous_slot = _ambiguous_title(row, area, tokens, title.split("\x07")[0], names, slot)
+                if slot not in choices and not self.ambiguous_slot:
+                    effect = _effect_card(row, area, body or tokens, names)
+                    if effect:
+                        choices[slot] = (effect, area[0]-640, (area[3]-6)/2)
+            self.choice_slots = tuple(choices[i][0] if i in choices else "" for i in range(4))
+            self.reroll_slots = (None,)*4
+            if all(self.choice_slots) and re.fullmatch(r"[01?]{4}", buttons):
+                self.reroll_slots = tuple({"1": True, "0": False}.get(c) for c in buttons)
+            return [name for name in self.choice_slots if name]
         second, _, shifted = second.partition("\x08")
         if band is not None:
             revised = _match_row(second, names)
             if not revised or abs(revised[0] - band) > 7 or len(revised[1]) < 2:
                 return []
+            if isinstance(revised[1], _FourSlots):
+                self.choice_slots = tuple(revised[1][i][0] if i in revised[1] else "" for i in range(4))
+                self.reroll_slots = (None,)*4
+                return [name for name in self.choice_slots if name]
             row = revised
             _complete_band(row, names, shifted, tokens)
             plan, second = _review_plan(row), ""
@@ -701,7 +773,7 @@ class Scanner:
             early = self._choices(raw, names)
             if early is None:
                 return [], None
-            if self.blocked or self.stat_cards or len(early) == 3:
+            if self.blocked or self.stat_cards or len(early) == len(self.choice_slots):
                 return early, False
             early_slots, uncertain = self.choice_slots, self.ambiguous_slot
             self._clear_cards()

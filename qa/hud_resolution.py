@@ -53,8 +53,11 @@ def cases():
                             ("终极九头蛇","有前置条件","3.7%","aug","48.9%")],
                conditions={"钢化你心":"心之钢叠至 300 层","弹跳蜜蜂":"普攻弹跳命中英雄 10 次",
                            "终极九头蛇":"需持有巨型九头蛇、贪欲九头蛇、亵渎九头蛇"})
+    four=dict(double,four_cards=True, best=3,
+              lines=[(n,"技能触发","11.7%","aug","53.7%") for n in
+                     ("终极刷新","利刃华尔兹","回归基本功","踢踏舞")])
     return [select, cards, level, shop, dict(shop,dead=True), stats, quest, confirm,
-            dict(stats,dead=False), dict(level,dead=True), double, pending, tasks]
+            dict(stats,dead=False), dict(level,dead=True), double, pending, tasks, four, dict(four,dead=False)]
 
 
 def check_targets(view, labels):
@@ -153,11 +156,13 @@ def run():
                             desc=(w,h,x,y,dpi,zoom,view["prompt"],rect.getRect())
                             assert widget.isHidden() and area.contains(rect),desc
                             check_safe(area,rect,view)
-                            if not view.get("dead") and view["prompt"] in ("level","augment"):
+                            if view.get("four_cards"):
+                                assert rect.bottom()<y+round(h*.33),desc
+                            elif not view.get("dead") and view["prompt"] in ("level","augment"):
                                 assert rect.top()>=y+round(h*.16),desc
                             if (w,h,dpi,zoom)==(3840,2160,144,100):
                                 assert widget.factor==1.5,desc
-                                if view.get("dead") or view["prompt"] in ("shop","stats"):
+                                if view.get("four_cards") or view.get("dead") or view["prompt"] in ("shop","stats"):
                                     assert rect.top()==y+21 and rect.left()>=x+round(h*(.53 if view.get("dead") else .32)),desc
                                 else:
                                     assert rect.left()==x+21,desc
@@ -205,7 +210,9 @@ def run():
                 rect=widget.geometry()
                 assert left.geometry().contains(rect)
                 check_safe(left.geometry(),rect,view)
-                if view["prompt"]=="select" or dy==440 or dx==1290 or (dy==210 and not view.get("dead")):
+                if view.get("four_cards") and dy in (210,440):
+                    assert rect.bottom()<round(left.geometry().height()*.33)
+                elif view["prompt"]=="select" or dy==440 or dx==1290 or (dy==210 and not view.get("dead")):
                     assert (rect.x(),rect.y())==(-1920+48+dx,dy), (view["prompt"],rect,saved)
                 assert widget.app.settings["position"]==saved
                 samples+=1

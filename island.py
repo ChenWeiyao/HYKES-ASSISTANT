@@ -487,7 +487,14 @@ class Island(QWidget):
         regions = None
         if not selecting:
             blocked,regions = game_regions(frame,visible,self.view.get("dead"),
-                                           self.view.get("prompt") in ("shop","stats"))
+                                           self.view.get("prompt") in ("shop","stats") or self.view.get("four_cards"))
+            if self.view.get("four_cards"):
+                # 四列外侧卡片更靠近屏幕边缘。给标题、说明和刷新键留出完整的取样区。
+                upper = QRect(frame.left(),frame.top(),frame.width(),round(frame.height()*.33))
+                above = [r.intersected(upper) for r in regions if r.intersects(upper)]
+                if above and max(r.height() for r in above) >= min(120, frame.height()*.2):
+                    regions = above
+                    blocked.append(QRect(frame.left(),upper.bottom()+1,frame.width(),round(frame.height()*.41)))
             if not regions:
                 return False
         gap=self._resize_to(area,playing=not selecting,regions=regions)
